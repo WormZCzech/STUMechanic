@@ -287,8 +287,8 @@
       }
       var a0 = ring(pts[i], n0, acc[i] / (total || 1)), b0 = ring(pts[i + 1], n1, acc[i + 1] / (total || 1));
       for (j = 0; j < seg; j++) {
-        if (pts[i][0] !== 0) idx.push(a0 + j, a0 + j + 1, b0 + j);
-        if (pts[i + 1][0] !== 0) idx.push(a0 + j + 1, b0 + j + 1, b0 + j);
+        if (pts[i][0] !== 0) idx.push(a0 + j, b0 + j, a0 + j + 1);
+        if (pts[i + 1][0] !== 0) idx.push(a0 + j + 1, b0 + j, b0 + j + 1);
       }
     }
     var g = new THREE.BufferGeometry();

@@ -125,7 +125,7 @@
   }
   def('steel', { color: 0xbfc5cc, metalness: 0.8, roughness: 0.3 });
   def('steelDark', { color: 0x777d86, metalness: 0.75, roughness: 0.42 });
-  def('chrome', { color: 0xeef1f4, metalness: 1, roughness: 0.06 });
+  def('chrome', { color: 0xf2f4f6, metalness: 1, roughness: 0.14 });
   def('zinc', { color: 0xd4cba2, metalness: 0.8, roughness: 0.38 });
   def('blackOxide', { color: 0x2a2c30, metalness: 0.8, roughness: 0.45 });
   def('castIron', { color: 0x6c7077, metalness: 0.6, roughness: 0.74 });
@@ -1052,69 +1052,122 @@
   /* ------------------------------------------------------------------ tools
    * All hand tools: working head at the origin, drive/bolt axis = Y (socket opening towards -Y),
    * handle along +X, lying in the XZ plane. Rotate the returned group about Y to swing the handle. */
+  /** Knurled grip material (diamond knurl as fine grain). */
+  def('knurl', { color: 0x9aa0a8, metalness: 0.85, roughness: 0.5 });
+  M.detail(M.knurl, { pattern: 'weave', scale: 1300, bump: 2.2, rough: 0.1, color: 0.12 });
+
   P.socket = function (r, len) {
     r = r || 0.012; len = len || 0.045;
     var g = new THREE.Group();
-    var body = mesh(G.lathe([[r * 1.05, -len / 2], [r * 1.25, -len / 2 + 0.003], [r * 1.25, len * 0.1], [r * 0.95, len * 0.25], [r * 0.95, len / 2], [r * 0.6, len / 2], [r * 0.6, -len / 2]], 32), 'chrome');
+    // stepped chrome socket: drive end, knurled band, working end with dark bore
+    var body = mesh(G.revolve([[r * 0.62, -len / 2], [r * 1.18, -len / 2], [r * 1.27, -len / 2 + 0.0025], [r * 1.27, len * 0.02], [r * 1.02, len * 0.12],
+      [r * 1.02, len / 2 - 0.0015], [r * 0.92, len / 2], [r * 0.5, len / 2]], 28), 'chrome');
     g.add(body);
+    var band = mesh(G.revolve([[r * 1.28, -len * 0.18], [r * 1.285, -len * 0.18], [r * 1.285, -len * 0.04], [r * 1.28, -len * 0.04]], 28), 'knurl'); g.add(band);
+    var bore = mesh(G.cyl(r * 0.61, len * 0.5, 12), 'blackOxide'); bore.position.y = -len * 0.251; g.add(bore);
     return g;
   };
+  /** teardrop ratchet-head outline + tapered neck, extruded and bevelled (lies in the XZ plane, head at origin) */
+  function ratchetBody(headR, neckW, len, thick) {
+    var sh = new THREE.Shape(), a = Math.asin(Math.min(0.95, neckW / headR));
+    sh.absarc(0, 0, headR, a, PI * 2 - a, false);
+    sh.lineTo(headR * 1.9, -neckW * 0.62); sh.lineTo(len, -neckW * 0.5); sh.lineTo(len, neckW * 0.5); sh.lineTo(headR * 1.9, neckW * 0.62);
+    sh.closePath();
+    var geo = G.extrude(sh, thick, thick * 0.22, 20); geo.rotateX(-PI / 2);
+    return geo;
+  }
   P.ratchet = function (len, socketR) {
     len = len || 0.26;
-    var g = new THREE.Group();
+    var g = new THREE.Group(), y = 0.055;
     var sock = P.socket(socketR || 0.012, 0.045); sock.position.y = 0.022; g.add(sock);
-    var head = mesh(G.cyl(0.022, 0.022, 32), 'chrome'); head.position.y = 0.055; g.add(head);
-    var arm = mesh(G.box(len, 0.012, 0.022), 'chrome'); arm.position.set(len / 2, 0.055, 0); g.add(arm);
-    var grip = mesh(G.rbox(len * 0.45, 0.022, 0.03, 0.009), 'gripRubber'); grip.position.set(len * 0.75, 0.055, 0); g.add(grip);
-    var lever = mesh(G.box(0.012, 0.006, 0.01), 'chrome'); lever.position.set(0, 0.068, 0); g.add(lever);
+    var body = mesh(ratchetBody(0.0215, 0.0075, len * 0.6, 0.015), 'chrome'); body.position.y = y; g.add(body);
+    var drive = mesh(G.box(0.0095, 0.012, 0.0095), 'steelDark'); drive.position.y = y - 0.012; g.add(drive);
+    var capRing = mesh(G.revolve([[0.0, 0.0075], [0.016, 0.0075], [0.0175, 0.009], [0.0, 0.0095]], 28), 'steelDark'); capRing.position.y = y; g.add(capRing);
+    var lever = mesh(G.rbox(0.02, 0.005, 0.008, 0.002), 'steelDark'); lever.position.set(-0.002, y + 0.0115, 0); lever.rotation.y = 0.5; g.add(lever);
+    var btn = mesh(G.cyl(0.0042, 0.004, 12), 'chrome'); btn.position.set(0, y + 0.011, 0); g.add(btn);
+    var grip = mesh(G.revolve([[0, 0], [0.0095, 0], [0.0125, 0.006], [0.0135, len * 0.2], [0.0125, len * 0.36], [0.0135, len * 0.4], [0.011, len * 0.42], [0, len * 0.42]], 22, true), 'gripRubber');
+    grip.rotation.z = -PI / 2; grip.position.set(len * 0.58, y, 0); g.add(grip);
+    for (var i = 0; i < 5; i++) { var rib = mesh(G.torus(0.0134, 0.0012, PI * 2, 18), 'rubber'); rib.rotation.y = PI / 2; rib.position.set(len * (0.66 + i * 0.045), y, 0); g.add(rib); }
+    var hang = mesh(G.torus(0.004, 0.0015, PI * 2, 12), 'chrome'); hang.rotation.x = PI / 2; hang.position.set(len + 0.004, y, 0); g.add(hang);
     return g;
   };
   P.breakerBar = function (len) {
     len = len || 0.45;
-    var g = new THREE.Group();
+    var g = new THREE.Group(), y = 0.062;
     var sock = P.socket(0.013, 0.05); sock.position.y = 0.025; g.add(sock);
-    var knuckle = mesh(G.cyl(0.016, 0.03, 20), 'chrome'); knuckle.position.y = 0.062; g.add(knuckle);
-    var bar = mesh(G.cylX(0.011, len, 20), 'chrome'); bar.position.set(len / 2, 0.062, 0); g.add(bar);
-    var grip = mesh(G.cylX(0.016, 0.12, 20), 'gripRubber'); grip.position.set(len - 0.06, 0.062, 0); g.add(grip);
+    var drive = mesh(G.box(0.012, 0.016, 0.012), 'steelDark'); drive.position.y = y - 0.012; g.add(drive);
+    var block = mesh(G.rbox(0.022, 0.02, 0.02, 0.004), 'chrome'); block.position.y = y; g.add(block);
+    [-1, 1].forEach(function (sd) { var ear = mesh(G.rbox(0.03, 0.02, 0.005, 0.002), 'chrome'); ear.position.set(0.012, y, sd * 0.0125); g.add(ear); });
+    var pin = mesh(G.cylZ(0.004, 0.032, 12), 'steelDark'); pin.position.set(0.004, y, 0); g.add(pin);
+    var bar = mesh(G.revolve([[0, 0], [0.0085, 0], [0.011, 0.02], [0.011, len * 0.72], [0.0125, len * 0.74], [0.0125, len - 0.004], [0.011, len], [0, len]], 20), 'chrome');
+    bar.rotation.z = -PI / 2; bar.position.set(0.018, y, 0); g.add(bar);
+    var kn = mesh(G.revolve([[0.0127, 0], [0.0128, 0], [0.0128, len * 0.22], [0.0127, len * 0.22]], 20), 'knurl'); kn.rotation.z = -PI / 2; kn.position.set(0.018 + len * 0.75, y, 0); g.add(kn);
     return g;
   };
   P.torqueWrench = function (len) {
     len = len || 0.45;
-    var g = new THREE.Group();
+    var g = new THREE.Group(), y = 0.053;
     var sock = P.socket(0.012, 0.045); sock.position.y = 0.022; g.add(sock);
-    var head = mesh(G.cyl(0.02, 0.02, 32), 'chrome'); head.position.y = 0.053; g.add(head);
-    var tube = mesh(G.cylX(0.014, len * 0.7, 24), 'chrome'); tube.position.set(len * 0.35, 0.053, 0); g.add(tube);
-    var scale = mesh(G.cylX(0.0145, len * 0.18, 24), 'toolYellow'); scale.position.set(len * 0.5, 0.053, 0); g.add(scale);
-    var grip = mesh(G.cylX(0.019, len * 0.3, 24), 'gripRubber'); grip.position.set(len * 0.85, 0.053, 0); g.add(grip);
-    var knob = mesh(G.cylX(0.016, 0.02, 24), 'chrome'); knob.position.set(len + 0.01, 0.053, 0); g.add(knob);
+    var body = mesh(ratchetBody(0.0195, 0.0072, len * 0.2, 0.014), 'chrome'); body.position.y = y; g.add(body);
+    var drive = mesh(G.box(0.0095, 0.012, 0.0095), 'steelDark'); drive.position.y = y - 0.011; g.add(drive);
+    var lever = mesh(G.rbox(0.018, 0.005, 0.007, 0.002), 'steelDark'); lever.position.set(0, y + 0.0105, 0); lever.rotation.y = 0.5; g.add(lever);
+    var tube = mesh(G.revolve([[0, 0], [0.009, 0], [0.0125, 0.012], [0.0125, len * 0.5], [0.0145, len * 0.505], [0.0145, len * 0.62], [0, len * 0.62]], 22), 'chrome');
+    tube.rotation.z = -PI / 2; tube.position.set(len * 0.17, y, 0); g.add(tube);
+    // scale window with graduations + micrometer collar
+    var scale = FX.canvasPanel(len * 0.1, 0.016, function (x, W, H) {
+      x.fillStyle = '#f4f1e4'; x.fillRect(0, 0, W, H); x.fillStyle = '#111'; x.font = 'bold ' + Math.round(H * 0.42) + 'px sans-serif'; x.textBaseline = 'top';
+      for (var i = 0; i <= 10; i++) { var px = W * (0.05 + i * 0.09); x.fillRect(px, H * 0.55, i % 5 === 0 ? 3 : 1.5, H * (i % 5 === 0 ? 0.45 : 0.28)); }
+      x.fillText('Nm 40', W * 0.04, H * 0.04); x.fillText('120', W * 0.44, H * 0.04); x.fillText('200', W * 0.8, H * 0.04);
+    }, { px: 256 });
+    scale.rotation.x = -PI / 2; scale.position.set(len * 0.56, y + 0.0128, 0); g.add(scale);
+    var win = mesh(G.rbox(len * 0.11, 0.004, 0.02, 0.0015), 'blackOxide'); win.position.set(len * 0.56, y + 0.0105, 0); g.add(win);
+    var collar = mesh(G.revolve([[0.0146, 0], [0.0165, 0.002], [0.0165, 0.02], [0.0146, 0.022]], 22), 'toolYellow'); collar.rotation.z = -PI / 2; collar.position.set(len * 0.63, y, 0); g.add(collar);
+    var grip = mesh(G.revolve([[0, 0], [0.0165, 0], [0.018, 0.004], [0.018, len * 0.26], [0.0165, len * 0.265], [0, len * 0.265]], 22), 'knurl'); grip.rotation.z = -PI / 2; grip.position.set(len * 0.685, y, 0); g.add(grip);
+    var knob = mesh(G.revolve([[0, 0], [0.013, 0], [0.0155, 0.003], [0.0155, 0.02], [0.012, 0.024], [0, 0.024]], 22), 'blackOxide'); knob.rotation.z = -PI / 2; knob.position.set(len * 0.955, y, 0); g.add(knob);
     return g;
   };
-  /** Combination spanner (ring end at origin). */
+  /** Combination spanner (ring end at origin, lies in the XZ plane, handle along +X). */
   P.spanner = function (len, ringR) {
     len = len || 0.18; ringR = ringR || 0.013;
     var g = new THREE.Group();
-    var s = new THREE.Shape();
-    s.absarc(0, 0, ringR * 1.7, PI * 0.25, PI * 1.75, false);
-    s.lineTo(len, -ringR * 0.75); s.lineTo(len, ringR * 0.75); s.closePath();
-    var hole = new THREE.Path(); hole.absarc(0, 0, ringR, 0, PI * 2, true); s.holes.push(hole);
-    var body = mesh(G.extrude(s, 0.007, 0.0015), 'chrome'); body.rotation.x = PI / 2; g.add(body);
-    var open = mesh(G.extrude([[len - 0.005, -ringR * 1.5], [len + 0.035, -ringR * 1.5], [len + 0.035, -ringR * 0.8], [len + 0.012, -ringR * 0.8], [len + 0.012, ringR * 0.8], [len + 0.035, ringR * 0.8], [len + 0.035, ringR * 1.5], [len - 0.005, ringR * 1.5]], 0.007, 0.0015), 'chrome');
-    open.rotation.x = PI / 2; g.add(open);
+    var s = new THREE.Shape(), a = 0.42;
+    s.absarc(0, 0, ringR * 1.62, a, PI * 2 - a, false);
+    s.lineTo(ringR * 2.6, -ringR * 0.62); s.lineTo(len - ringR * 2.2, -ringR * 0.66);
+    // open end (jaw)
+    s.lineTo(len - ringR * 1.1, -ringR * 1.75); s.lineTo(len + ringR * 1.5, -ringR * 1.75); s.lineTo(len + ringR * 1.5, -ringR * 0.95);
+    s.lineTo(len + ringR * 0.25, -ringR * 0.95); s.lineTo(len - ringR * 0.25, 0); s.lineTo(len + ringR * 0.25, ringR * 0.95);
+    s.lineTo(len + ringR * 1.5, ringR * 0.95); s.lineTo(len + ringR * 1.5, ringR * 1.75); s.lineTo(len - ringR * 1.1, ringR * 1.75);
+    s.lineTo(len - ringR * 2.2, ringR * 0.66); s.lineTo(ringR * 2.6, ringR * 0.62);
+    s.closePath();
+    var hole = new THREE.Path(); for (var i = 0; i < 12; i++) { var t = i / 12 * PI * 2, rr = ringR * (i % 2 ? 0.93 : 1.06); if (i === 0) hole.moveTo(Math.cos(t) * rr, Math.sin(t) * rr); else hole.lineTo(Math.cos(t) * rr, Math.sin(t) * rr); }
+    hole.closePath(); s.holes.push(hole);
+    var body = mesh(G.extrude(s, 0.0065, 0.0016, 18), 'chrome'); body.rotation.x = PI / 2; g.add(body);
+    var web = mesh(G.rbox(len * 0.5, 0.0015, ringR * 0.55, 0.0006), 'steel'); web.position.set(len * 0.5, 0.0033, 0); g.add(web);
     return g;
   };
   P.screwdriver = function (len, matHandle) {
     len = len || 0.2;
     var g = new THREE.Group();
     var shaft = mesh(G.cylX(0.003, len * 0.55, 12), 'chrome'); shaft.position.x = len * 0.275; g.add(shaft);
-    var tip = mesh(G.box(0.012, 0.0015, 0.006), 'chrome'); tip.position.x = 0.004; g.add(tip);
-    var handle = mesh(G.latheZ([[0.006, 0], [0.013, 0.01], [0.014, 0.08], [0.011, 0.095], [0, 0.097]], 20), matHandle || 'toolRed');
-    handle.rotation.y = PI / 2; handle.position.x = len * 0.55; g.add(handle);
+    var tip = mesh(G.extrude([[0, -0.0005], [0.014, -0.003], [0.014, 0.003], [0, 0.0005]], 0.0058, 0), 'steelDark'); tip.rotation.x = PI / 2; tip.position.x = 0; g.add(tip);
+    var bolster = mesh(G.hex(0.0052, 0.008), 'chrome'); bolster.rotation.z = PI / 2; bolster.position.x = len * 0.54; g.add(bolster);
+    var hm = typeof matHandle === 'string' || !matHandle ? M[matHandle || 'toolRed'] : matHandle;
+    var handle = mesh(G.revolve([[0, 0], [0.006, 0], [0.0085, 0.004], [0.0125, 0.014], [0.0105, 0.03], [0.0145, 0.05], [0.0155, 0.075], [0.013, 0.092], [0.006, 0.099], [0, 0.1]], 20, true), hm);
+    handle.rotation.z = -PI / 2; handle.position.x = len * 0.55; g.add(handle);
+    for (var i = 0; i < 6; i++) { var fl = mesh(G.rbox(0.03, 0.0035, 0.0045, 0.0015), 'plasticBlack'); var a = i / 6 * PI * 2; fl.position.set(len * 0.55 + 0.064, Math.cos(a) * 0.0138, Math.sin(a) * 0.0138); fl.rotation.x = a + PI / 2; g.add(fl); }
     return g;
   };
+  /** Engineer's (ball-peen) hammer: head centred at origin along X, handle down -Y. */
   P.hammer = function () {
     var g = new THREE.Group();
-    var head = mesh(G.rbox(0.11, 0.03, 0.03, 0.006), 'steelDark'); g.add(head);
-    var handle = mesh(G.cyl(0.012, 0.3, 16), 'wood'); handle.position.set(0, -0.16, 0); g.add(handle);
+    var face = mesh(G.revolve([[0, 0], [0.0135, 0], [0.0155, 0.003], [0.0155, 0.03], [0.013, 0.045], [0, 0.045]], 20), 'steelDark'); face.rotation.z = -PI / 2; face.position.x = 0.012; g.add(face);
+    var eye = mesh(G.rbox(0.03, 0.03, 0.026, 0.006), 'steelDark'); g.add(eye);
+    var neck = mesh(G.revolve([[0, 0], [0.012, 0], [0.008, 0.02], [0.0, 0.02]], 18), 'steelDark'); neck.rotation.z = PI / 2; neck.position.x = -0.013; g.add(neck);
+    var peen = mesh(G.sphere(0.0115, 18), 'steel'); peen.position.x = -0.04; g.add(peen);
+    var polished = mesh(G.cylX(0.0152, 0.004, 20), 'steel'); polished.position.x = 0.0555; g.add(polished);
+    var handle = mesh(G.revolve([[0, 0], [0.0095, 0], [0.011, 0.02], [0.0115, 0.06], [0.0135, 0.2], [0.0145, 0.27], [0.012, 0.3], [0, 0.302]], 16, true), 'wood');
+    handle.scale.z = 0.72; handle.rotation.x = PI; handle.position.y = 0.012; g.add(handle);
+    var wedge = mesh(G.box(0.012, 0.002, 0.003), 'steel'); wedge.position.y = 0.0152; g.add(wedge);
     return g;
   };
   /** Hand (simplified glove) – for push / press cues. Palm faces -Z. */

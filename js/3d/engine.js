@@ -116,11 +116,11 @@
       var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
       m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
     }
-    wall(24, 10, 0, 4, -12, 0, 0x767d87, 0x1e2125);
-    wall(24, 10, 0, 4, 12, Math.PI, 0x6a717a, 0x1c1f23);
-    wall(24, 10, -12, 4, 0, Math.PI / 2, 0x767d87, 0x1e2125);
-    wall(24, 10, 12, 4, 0, -Math.PI / 2, 0x636a72, 0x1c1f23);
-    var ceil = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0x3c4148, side: THREE.DoubleSide }));
+    wall(24, 10, 0, 4, -12, 0, 0x8e959f, 0x2a2d32);
+    wall(24, 10, 0, 4, 12, Math.PI, 0x858c96, 0x282b30);
+    wall(24, 10, -12, 4, 0, Math.PI / 2, 0x8e959f, 0x2a2d32);
+    wall(24, 10, 12, 4, 0, -Math.PI / 2, 0x7c838d, 0x282b30);
+    var ceil = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0x9299a3, side: THREE.DoubleSide }));   // bright ceiling bank: polished metal reflects light, not black
     ceil.rotation.x = Math.PI / 2; ceil.position.y = 9; scene.add(ceil);
     var floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0x24262a, side: THREE.DoubleSide }));
     floor.rotation.x = -Math.PI / 2; floor.position.y = -1; scene.add(floor);
@@ -355,7 +355,7 @@
     // fog is mixed after tone mapping / sRGB encoding in three r147 → give it the display-space colour so it meets the backdrop seamlessly
     scene.fog = new THREE.Fog(col.bg.clone().convertLinearToSRGB(), 16, 34);
 
-    var hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3a40, 0.18);
+    var hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3a40, 0.08);
     scene.add(hemi);
     var key = new THREE.DirectionalLight(0xfff4e6, 2.3);
     var sz = def.shadow || 3;

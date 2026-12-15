@@ -431,12 +431,24 @@
     duration: 7, camera: { pos: [0.25, 0.12, 0.55], target: [0, 0.02, 0], fov: 34 }, ground: false, shadow: 0.5, thumbT: 4,
     build: function (ctx, K) {
       var root = new THREE.Group();
-      var dash = K.mesh(K.G.rbox(0.8, 0.12, 0.35, 0.03), 'plasticTex'); dash.position.set(0, 0.1, -0.12); root.add(dash);
+      // lower dash edge (swept section) with knee trim, access lid and the OBD socket in its bracket
+      var dash = K.mesh(K.G.extrude(K.G.shape([[-0.3, 0.06], [-0.3, 0.2], [0.0, 0.22], [0.05, 0.17], [0.05, 0.1], [0.02, 0.055], [-0.05, 0.04]]), 0.8, 0.012, 5), K.M.clone('plasticTex', { color: 0x3a3e44 }));
+      dash.rotation.y = -PI / 2; root.add(dash);
+      var trim = K.mesh(K.G.rbox(0.5, 0.004, 0.09, 0.002), K.M.clone('plasticTex', { color: 0x2a2d32 })); trim.position.set(0.12, 0.034, -0.04); trim.rotation.x = 0.12; root.add(trim);
+      var lid = K.mesh(K.G.rbox(0.16, 0.05, 0.004, 0.002), K.M.clone('plasticTex', { color: 0x30343a })); lid.position.set(-0.24, 0.085, 0.052); lid.rotation.x = -0.35; root.add(lid);
+      [-0.32, 0.3].forEach(function (x) { var s0 = K.mesh(K.G.cylZ(0.005, 0.003, 10), 'blackOxide'); s0.position.set(x, 0.12, 0.062); root.add(s0); });
       var port = S.d3.obdPort(K); port.rotation.x = PI / 2; port.position.set(0, 0.04, 0.0); root.add(port);
       var plug = S.d3.obdPlug(K); plug.rotation.x = PI / 2; root.add(plug);
-      var bank = K.mesh(K.G.rbox(0.07, 0.14, 0.025, 0.008), 'plasticBlack'); bank.position.set(0.18, -0.15, 0.08); root.add(bank);
-      var ledM = K.M.clone('hiOk'); var led = K.mesh(K.G.cylZ(0.004, 0.003, 10), ledM); led.position.set(0.18, -0.1, 0.094); root.add(led);
-      root.add(K.mesh(K.G.tube([[0.18, -0.08, 0.08], [0.12, -0.05, 0.06], [0.03, -0.06, 0.03], [0, -0.03, 0.0]], 0.003), 'rubber'));
+      // memory saver: small 12 V pack with fused lead, LED and label
+      var bank = new THREE.Group(); bank.position.set(0.19, -0.1, 0.08); bank.rotation.z = -0.12; root.add(bank);
+      bank.add(K.mesh(K.G.rbox(0.074, 0.13, 0.028, 0.008), K.M.clone('plasticBlack', { color: 0x1d2024, roughness: 0.5 })));
+      [-1, 1].forEach(function (sd) { bank.add(K.at(K.mesh(K.G.rbox(0.008, 0.11, 0.03, 0.003), K.M.clone('toolYellow', { color: 0xf0a000 })), sd * 0.036, 0, 0)); });
+      var bl = K.FX.canvasPanel(0.056, 0.07, function (x, w, h) { x.fillStyle = '#e9ebee'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = 'bold ' + h * 0.16 + 'px ' + FONT; x.textAlign = 'center'; x.fillText('MEMORY', w / 2, h * 0.26); x.fillText('SAVER', w / 2, h * 0.46); x.fillStyle = '#c62828'; x.fillRect(w * 0.1, h * 0.58, w * 0.8, h * 0.2); x.fillStyle = '#fff'; x.font = 'bold ' + h * 0.13 + 'px ' + FONT; x.fillText('12 V  OBD', w / 2, h * 0.73); }, { px: 200 });
+      bl.position.set(0, -0.018, 0.0145); bank.add(bl);
+      var ledM = K.M.clone('hiOk'); var led = K.mesh(K.G.cylZ(0.004, 0.003, 10), ledM); led.position.set(0, 0.05, 0.0145); bank.add(led);
+      bank.add(K.at(K.mesh(K.G.cyl(0.006, 0.014, 12), 'rubber'), -0.01, 0.07, 0));
+      var fuseH = K.mesh(K.G.rbox(0.014, 0.034, 0.012, 0.004), 'plasticBlack'); fuseH.position.set(0.105, -0.012, 0.065); fuseH.rotation.z = -0.9; root.add(fuseH);
+      root.add(K.mesh(K.G.tube([[0.17, -0.03, 0.08], [0.15, 0.0, 0.075], [0.105, -0.012, 0.065], [0.05, -0.05, 0.03], [0.01, -0.07, 0.0], [0, -0.045, 0.0]], 0.003, false, 40), 'rubber'));
       return {
         root: root,
         update: function (t) { var k = K.T.seg(t, 0.5, 2.5); plug.position.set(0, 0.04 - (1 - k) * 0.08 - 0.02, 0); ledM.emissiveIntensity = t > 2.5 ? 0.9 : 0.05; },
@@ -513,9 +525,13 @@
     build: function (ctx, K) {
       var rig = N.bay(K, ctx); rig.set({ negOff: 1, posOff: 1 });
       var brush = new THREE.Group();
-      var hd = K.mesh(K.G.cyl(0.014, 0.03, 16), 'steelDark'); brush.add(hd);
-      for (var i = 0; i < 24; i++) { var b = K.mesh(K.G.box(0.0015, 0.012, 0.0015), 'brass'); var a = i / 24 * PI * 2; b.position.set(Math.cos(a) * 0.011, -0.02, Math.sin(a) * 0.011); brush.add(b); }
-      var h = K.mesh(K.G.cyl(0.012, 0.09, 16), 'toolRed'); h.position.y = 0.06; brush.add(h);
+      // battery post cleaner: knurled steel cup with an internal wire brush, plastic grip cap
+      var hd = K.mesh(K.G.revolve([[0.0125, -0.015], [0.015, -0.015], [0.015, 0.012], [0.0135, 0.015], [0, 0.015], [0, 0.012], [0.0125, 0.012]], 20), 'steel'); brush.add(hd);
+      for (var kn = 0; kn < 3; kn++) { var band = K.mesh(K.G.torus(0.0152, 0.0008, PI * 2, 20), 'steelDark'); band.rotation.x = PI / 2; band.position.y = -0.008 + kn * 0.006; brush.add(band); }
+      var bg = K.G.box(0.0012, 0.014, 0.0012, 0);
+      for (var i = 0; i < 28; i++) { var b = K.mesh(bg, 'brass'); var a = i / 28 * PI * 2; b.position.set(Math.cos(a) * 0.0108, -0.014, Math.sin(a) * 0.0108); b.rotation.z = Math.cos(a) * 0.12; b.rotation.x = -Math.sin(a) * 0.12; brush.add(b); }
+      var h = K.mesh(K.G.revolve([[0, 0], [0.0135, 0], [0.015, 0.004], [0.015, 0.05], [0.012, 0.062], [0.0125, 0.075], [0.006, 0.08], [0, 0.08]], 18), K.M.clone('toolRed', { roughness: 0.5 })); h.position.y = 0.015; brush.add(h);
+      for (var gr = 0; gr < 8; gr++) { var rib = K.mesh(K.G.rbox(0.003, 0.04, 0.003, 0.001), 'plasticBlack'); var ga = gr / 8 * PI * 2; rib.position.set(Math.cos(ga) * 0.015, 0.045, Math.sin(ga) * 0.015); brush.add(rib); }
       rig.root.add(brush);
       var crust = K.mesh(K.G.torus(0.011, 0.004, PI * 2, 16), K.M.clone('plasticWhite', { color: 0xd8f0d0, roughness: 1 })); crust.rotation.x = PI / 2; rig.root.add(crust);
       return {

@@ -257,7 +257,7 @@
     var slab = K.mesh(K.G.rbox(w, 0.04, d, 0.004), K.M.clone('wood', { color: 0x74787e, roughness: 0.7 })); slab.position.y = -0.0225; g.add(slab);
     var band = K.mesh(K.G.rbox(w + 0.006, 0.03, 0.006, 0.002), 'alu'); band.position.set(0, -0.022, d / 2 + 0.001); g.add(band);
     var mat = K.mesh(K.G.rbox(w - 0.06, 0.0025, d - 0.06, 0.001), K.M.clone('rubber', { color: 0x2c3035, roughness: 0.9 })); mat.position.y = -0.00125; g.add(mat);
-    g.position.y = y || 0;
+    g.position.y = (y || 0) + 0.002;   // a hair above y so the top never z-fights with the studio floor
     return g;
   };
 

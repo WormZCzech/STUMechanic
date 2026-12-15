@@ -170,12 +170,13 @@
     var g = new THREE.Group();
     var tip = K.mesh(K.G.rbox(0.07, 0.05, 0.018, 0.006), 'plasticBlack'); tip.position.y = 0.025; g.add(tip);
     var wand = K.mesh(K.G.tube([[0, 0.045, 0], [0, 0.2, 0], [0.04, 0.3, 0.04]], 0.016, false, 20, 12), 'plasticGrey'); g.add(wand);
-    var pts = [[0.04, 0.3, 0.04], [0.1, 0.4, 0.1], [0.22, 0.47, 0.2], [0.42, 0.46, 0.32], [0.7, 0.3, 0.5], [1.0, 0.05, 0.75]];
-    var hose = K.mesh(K.G.tube(pts, 0.019, false, 30, 12), 'plasticBlack'); g.add(hose);
+    var pts = [[0.04, 0.3, 0.04], [0.07, 0.4, 0.02], [0.06, 0.5, -0.08], [-0.02, 0.52, -0.25], [-0.16, 0.4, -0.5], [-0.3, 0.16, -0.78], [-0.42, 0.022, -1.05], [-0.7, 0.022, -1.5], [-1.3, 0.022, -2.0], [-2.4, 0.022, -2.4]];
+    var hose = K.mesh(K.G.tube(pts, 0.019, false, 80, 12), 'plasticBlack'); g.add(hose);
     var cv = new THREE.CatmullRomCurve3(pts.map(K.v3));
-    for (var i = 1; i < 44; i++) {
-      var r = K.mesh(K.G.torus(0.0195, 0.0022, PI * 2, 10), 'plasticBlack'); r.position.copy(cv.getPoint(i / 44));
-      r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), cv.getTangent(i / 44)); g.add(r);
+    var ringG = K.G.torus(0.0195, 0.0022, PI * 2, 10);
+    for (var i = 1; i < 150; i++) {
+      var r = K.mesh(ringG, 'plasticBlack'); r.position.copy(cv.getPointAt(i / 150));
+      r.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), cv.getTangentAt(i / 150)); g.add(r);
     }
     var cuff = K.mesh(K.G.cyl(0.021, 0.04, 14), 'plasticBlack'); cuff.position.set(0.04, 0.3, 0.04); cuff.rotation.z = -0.6; g.add(cuff);
     return g;
@@ -356,7 +357,7 @@
    *  glovebox (bin + damper strap), HVAC box with blower scroll and the cabin-filter slot + cover, carpet. */
   function dashRig(K) {
     var g = new THREE.Group();
-    var trim = mat(K, 'trim', function () { return K.M.clone('plasticTex', { color: 0x4a4e55 }); }), hvac = mat(K, 'hvac', function () { return K.M.clone('plasticBlack', { color: 0x34383e }); });
+    var trim = mat(K, 'trim', function () { return K.M.clone('plasticTex', { color: 0x5a5f67 }); }), hvac = mat(K, 'hvac', function () { return K.M.clone('plasticBlack', { color: 0x444950 }); });
     var carpetM = mat(K, 'carpet', function () { var m = K.M.clone('fabric'); m.color = new THREE.Color(0x4b4d52); return m; });
     var pad = K.mesh(K.G.rbox(1.0, 0.16, 0.55, 0.06), trim); pad.position.set(0, 0.78, -0.1); g.add(pad);
     var fascia = K.mesh(K.G.rbox(1.0, 0.07, 0.05, 0.02), 'plasticGrey'); fascia.position.set(0, 0.68, 0.16); g.add(fascia);

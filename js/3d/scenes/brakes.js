@@ -91,6 +91,368 @@
       : { pos: [-0.5, CY + 0.3, 0.52], target: [-0.11, CY + 0.02, 0], fov: 34 };
   }
 
+  /* r1-kit:begin */
+  /* ==========================================================================
+   *  Realistic workshop parts shared by the brake / bleed / brake-line / tyre /
+   *  wheel-bearing scenes (S.r1). Sizes in metres. Every builder creates fresh
+   *  meshes (materials are shared K.M ones or per-build clones).
+   * ========================================================================== */
+  var Rk = S.r1 = {};
+  function put(parent, m, x, y, z) { m.position.set(x || 0, y || 0, z || 0); parent.add(m); return m; }
+  Rk.put = put;
+  function rndSeq(seed) { var s = seed || 7; return function () { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; }; }
+  Rk.rnd = rndSeq;
+  /** Lit (PBR) material that reuses the texture of a K.FX.canvasPanel – for printed labels on curved / shaded parts. */
+  Rk.litMat = function (panel, o) {
+    var m = new THREE.MeshStandardMaterial(Object.assign({ map: panel.material.map, roughness: 0.5, metalness: 0 }, o || {}));
+    panel.geometry.dispose(); panel.material.dispose();
+    return m;
+  };
+
+  /** Low workshop stand / bench: beech top on a powder-coated square-tube frame with rubber feet. Top surface at y = h. */
+  Rk.bench = function (K, w, h, d, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), tt = Math.min(0.028, h * 0.3), lg = Math.min(0.03, w * 0.1);
+    var frameM = K.M.clone('toolBlue', { color: o.color || 0x34424f, roughness: 0.55, metalness: 0.25 });
+    put(g, K.mesh(G.rbox(w, tt, d, 0.005), 'wood'), 0, h - tt / 2, 0);
+    if (o.mat) put(g, K.mesh(G.rbox(w - 0.03, 0.004, d - 0.03, 0.0015), 'rubber'), 0, h + 0.002, 0);
+    var legH = h - tt - 0.008, ax = w / 2 - lg * 0.9, az = d / 2 - lg * 0.9;
+    if (legH > 0.02) {
+      var legG = G.rbox(lg, legH, lg, 0.004), footG = G.cyl(lg * 0.55, 0.008, 16);
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(function (s) {
+        put(g, K.mesh(legG, frameM), s[0] * ax, 0.008 + legH / 2, s[1] * az);
+        put(g, K.mesh(footG, 'rubber'), s[0] * ax, 0.004, s[1] * az);
+      });
+      var railH = Math.min(0.03, legH * 0.45), rx = G.rbox(w - lg * 1.8, railH, lg * 0.7, 0.003), rz = G.rbox(lg * 0.7, railH, d - lg * 1.8, 0.003);
+      [-1, 1].forEach(function (s) {
+        put(g, K.mesh(rx, frameM), 0, h - tt - railH / 2, s * az);
+        put(g, K.mesh(rz, frameM), s * ax, h - tt - railH / 2, 0);
+      });
+      if (legH > 0.3) {
+        put(g, K.mesh(G.rbox(w - lg * 1.6, 0.018, d - lg * 1.6, 0.004), 'wood'), 0, legH * 0.3, 0);
+        [-1, 1].forEach(function (s) { put(g, K.mesh(rx, frameM), 0, legH * 0.3 - 0.02, s * az); });
+      }
+    } else {
+      put(g, K.mesh(G.rbox(w - 0.02, Math.max(0.004, h - tt), d - 0.02, 0.002), frameM), 0, (h - tt) / 2, 0);
+    }
+    return g;
+  };
+
+  /** Crumpled shop rag lying flat (origin = centre on the surface). */
+  Rk.rag = function (K, w, d, color, seed) {
+    var geo = new THREE.PlaneGeometry(w, d, 14, 12), p = geo.attributes.position, rnd = rndSeq(seed || 11), i;
+    var ph = [rnd() * 6, rnd() * 6, rnd() * 6];
+    for (i = 0; i < p.count; i++) {
+      var x = p.getX(i), y = p.getY(i), e = Math.min(1, (1 - Math.abs(x) / (w / 2)) * 5, (1 - Math.abs(y) / (d / 2)) * 5);
+      var z = (Math.sin(x * 70 + ph[0]) * Math.cos(y * 55 + ph[1]) + Math.sin((x + y) * 120 + ph[2]) * 0.5) * 0.006 * (0.35 + e * 0.65) + 0.006;
+      p.setXYZ(i, x + Math.sin(y * 40 + ph[1]) * 0.006, y + Math.cos(x * 35 + ph[0]) * 0.006, Math.max(0.0012, z));
+    }
+    geo.rotateX(-PI / 2); geo.computeVertexNormals();
+    var m = new THREE.MeshStandardMaterial({ color: color || 0xb5332e, roughness: 1, side: THREE.DoubleSide });
+    K.M.detail(m, { pattern: 'weave', scale: 900, bump: 1.4, rough: 0.03, color: 0.14 });
+    return K.mesh(geo, m);
+  };
+
+  /** Tandem brake master cylinder. Origin on the bore axis under the reservoir centre; bore along X (booster towards -X).
+   *  Reservoir bottom sits at y = +0.036. o = { lines: false | drop (m below the axis where the two pipes end) } */
+  Rk.masterCyl = function (K, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), px = 0.035;
+    var body = K.mesh(G.revolve([[0, 0], [0.0165, 0], [0.0165, 0.016], [0.0225, 0.018], [0.0225, 0.062], [0.021, 0.066], [0.021, 0.15], [0.0195, 0.158], [0.013, 0.16], [0.013, 0.166], [0, 0.166]], 32), 'aluCast');
+    body.rotation.z = -PI / 2; put(g, body, -0.093, 0, 0);
+    var plug = K.mesh(G.hex(0.011, 0.007), 'zinc'); plug.rotation.z = PI / 2; put(g, plug, 0.0765, 0, 0);
+    // two-stud mounting flange
+    var fl = K.mesh(G.extrude(G.rrect(0.108, 0.05, 0.024), 0.009, 0.0015), 'aluCast'); fl.rotation.y = PI / 2; put(g, fl, -0.0745, 0, 0);
+    [-1, 1].forEach(function (s) {
+      var stud = K.mesh(G.cylX(0.004, 0.03, 12), 'zinc'); put(g, stud, -0.07, 0, s * 0.038);
+      var nut = K.mesh(G.hex(0.0075, 0.0065), 'zinc'); nut.rotation.z = PI / 2; put(g, nut, -0.066, 0, s * 0.038);
+      var washer = K.mesh(G.cylX(0.0088, 0.0015, 18), 'steel'); put(g, washer, -0.0695, 0, s * 0.038);
+    });
+    // reservoir bosses + grommets, cast web between them
+    put(g, K.mesh(G.rbox(px * 2, 0.012, 0.02, 0.004), 'aluCast'), 0, 0.02, 0);
+    [-1, 1].forEach(function (s) {
+      put(g, K.mesh(G.revolve([[0, 0], [0.0145, 0], [0.0145, 0.026], [0.0125, 0.029], [0, 0.029]], 24), 'aluCast'), s * px, 0.004, 0);
+      var gr = K.mesh(G.torus(0.0105, 0.0038, PI * 2, 24), 'rubber'); gr.rotation.x = PI / 2; put(g, gr, s * px, 0.0335, 0);
+    });
+    // outlet ports with flare nuts (+Z side) and the two circuits' pipes
+    var pipeM = K.M.copper;
+    [-0.03, 0.045].forEach(function (x, i) {
+      put(g, K.mesh(G.cylZ(0.0092, 0.014, 20), 'aluCast'), x, -0.002, 0.026);
+      var fn = K.mesh(G.hex(0.0064, 0.011), 'zinc'); fn.rotation.x = PI / 2; put(g, fn, x, -0.002, 0.0385);
+      if (o.lines !== false) {
+        var dr = typeof o.lines === 'number' ? o.lines : 0.3, zz = 0.075 + i * 0.016;
+        var pts = [[x, -0.002, 0.036], [x, -0.002, 0.052], [x - 0.004, -0.012, zz - 0.006], [x - 0.012, -0.04, zz], [x - 0.014, -dr * 0.6, zz], [x - 0.014, -dr, zz]];
+        g.add(K.mesh(G.tube(pts, 0.0024, false, 48, 8), pipeM));
+        if (o.grommets) { var gm = K.mesh(G.torus(0.005, 0.0025, PI * 2, 16), 'rubber'); gm.rotation.x = PI / 2; put(g, gm, x - 0.014, -dr + 0.002, zz); }
+      } else {
+        put(g, K.mesh(G.cylZ(0.0052, 0.008, 14), K.M.clone('toolRed', { roughness: 0.6 })), x, -0.002, 0.047);
+      }
+    });
+    // casting number pad + bleed/stop screw
+    put(g, K.mesh(G.rbox(0.03, 0.012, 0.003, 0.001), 'aluCast'), 0.01, -0.004, -0.0215);
+    var st = K.P.bolt({ r: 0.0032, len: 0.008 }); st.rotation.x = PI; put(g, st, 0.005, -0.0225, 0);
+    return g;
+  };
+
+  /** Brake fluid reservoir (translucent HDPE, MIN/MAX, knurled cap, level sensor plug) on the master cylinder.
+   *  Origin = reservoir bottom centre, filler neck at x = 0. mat = fluid material.
+   *  o = { second: 2nd fluid material, mc: false (no master cylinder), lines: see masterCyl, grommets }
+   *  userData { cap, h, minY, maxY, neckTop, lv(y), setLevel(k), setLevel2(k), marks: [max, min], mc } */
+  Rk.reservoir = function (K, mat, o) {
+    o = o || {};
+    var G = K.G, w = 0.13, h = 0.1, d = 0.07, g = new THREE.Group(), sh = 0.8 * h, cx = 0.024;
+    var hdpe = K.M.clone('plasticWhite', { color: 0xf3ecd6, transparent: true, opacity: 0.34, roughness: 0.3, depthWrite: false });
+    var hdpe2 = K.M.clone('plasticWhite', { color: 0xefe7cf, transparent: true, opacity: 0.72, roughness: 0.4 });
+    function prof(i) { return [[-w / 2 + i, i], [w / 2 - i, i], [w / 2 - i, sh - i * 0.4], [w / 2 - cx - i * 0.4, h - i], [-w / 2 + cx + i * 0.4, h - i], [-w / 2 + i, sh - i * 0.4]]; }
+    var shell = K.mesh(G.extrude(prof(0.0036), d, 0.004, 4), hdpe); shell.renderOrder = 2; g.add(shell);
+    function liquid(m, inset) {
+      var geo = G.extrude(prof(0.007), d - 0.014 - inset, 0, 4); geo.translate(0, -0.007, 0);
+      var l = K.mesh(geo, m); l.position.y = 0.007; l.renderOrder = 1; l.userData.noShadow = true; g.add(l); return l;
+    }
+    var liq = liquid(mat, 0), liq2 = o.second ? liquid(o.second, 0.0003) : null;
+    // weld seam between the two moulded halves + stiffening ribs on the ends
+    put(g, K.mesh(G.rbox(w + 0.006, 0.004, d + 0.006, 0.0015), hdpe2), 0, h * 0.56, 0);
+    [-1, 1].forEach(function (s) { put(g, K.mesh(G.rbox(0.003, sh * 0.8, d * 0.5, 0.001), hdpe2), s * (w / 2 + 0.0005), sh * 0.45, 0); });
+    var minY = h * 0.35, maxY = h * 0.75;
+    var marks = [maxY, minY].map(function (y) { return put(g, K.mesh(G.box(w * 0.34, 0.0026, 0.0018), 'plasticBlack'), -w * 0.2, y, d / 2 + 0.0006); });
+    var txt = K.FX.canvasPanel(0.04, maxY - minY + 0.026, function (x, W, H) {
+      x.fillStyle = '#16181b'; x.font = 'bold ' + Math.round(W * 0.34) + 'px system-ui, sans-serif'; x.textAlign = 'left'; x.textBaseline = 'middle';
+      var ppm = W / 0.04; x.fillText('MAX', 4, H - (maxY - minY + 0.012) * ppm); x.fillText('MIN', 4, H - 0.012 * ppm);
+    }, { px: 128, transparent: true });
+    txt.material.depthWrite = false; txt.renderOrder = 3;
+    put(g, txt, w * 0.02 + 0.02, (minY + maxY) / 2 + 0.001, d / 2 + 0.0012);
+    // filler neck with thread
+    put(g, K.mesh(G.revolve([[0.0185, 0], [0.0215, 0], [0.0215, 0.018], [0.0185, 0.018]], 28), hdpe2), 0, h - 0.001, 0);
+    [0.006, 0.011].forEach(function (y) { var th = K.mesh(G.torus(0.0218, 0.0011, PI * 2, 28), hdpe2); th.rotation.x = PI / 2; put(g, th, 0, h + y, 0); });
+    // cap: knurled skirt, domed top, printed warning disc
+    var cap = new THREE.Group();
+    var sk = G.gear(28, 0.0282, 0.0266, 0.017, 0); sk.rotateX(PI / 2);
+    cap.add(K.mesh(sk, 'plasticBlack'));
+    put(cap, K.mesh(G.revolve([[0, 0], [0.0262, 0], [0.0262, 0.002], [0.0235, 0.0045], [0, 0.0045]], 28), 'plasticBlack'), 0, 0.0083, 0);
+    var disc = K.FX.canvasPanel(0.044, 0.044, function (x, W, H) {
+      x.fillStyle = '#f2c200'; x.beginPath(); x.arc(W / 2, H / 2, W * 0.49, 0, PI * 2); x.fill();
+      x.strokeStyle = '#17181b'; x.lineWidth = W * 0.03; x.beginPath(); x.arc(W / 2, H / 2, W * 0.42, 0, PI * 2); x.stroke();
+      x.fillStyle = '#17181b'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = 'bold ' + Math.round(W * 0.2) + 'px system-ui, sans-serif'; x.fillText('DOT 4', W / 2, H * 0.4);
+      x.lineWidth = W * 0.022; x.beginPath(); x.arc(W / 2, H * 0.66, W * 0.085, 0, PI * 2); x.stroke();
+      x.beginPath(); x.arc(W / 2, H * 0.66, W * 0.125, -0.9, 0.9); x.stroke(); x.beginPath(); x.arc(W / 2, H * 0.66, W * 0.125, PI - 0.9, PI + 0.9); x.stroke();
+      x.font = 'bold ' + Math.round(W * 0.13) + 'px system-ui, sans-serif'; x.fillText('!', W / 2, H * 0.665);
+    }, { px: 128, transparent: true });
+    disc.rotation.x = -PI / 2; put(cap, disc, 0, 0.0131, 0);
+    cap.position.y = h + 0.026; g.add(cap);
+    // level sensor plug with two wires (on the body, so the cap spins free)
+    var sens = new THREE.Group();
+    sens.add(K.mesh(G.rbox(0.014, 0.016, 0.022, 0.003), 'plasticBlack'));
+    put(sens, K.mesh(G.rbox(0.004, 0.006, 0.012, 0.001), 'plasticGrey'), 0, 0.0105, 0);
+    sens.add(K.mesh(G.tube([[-0.006, 0, 0], [-0.022, -0.004, 0], [-0.034, -0.03, -0.004], [-0.036, -0.075, -0.012]], 0.0032, false, 24, 8), 'plasticTex'));
+    put(g, sens, -w / 2 - 0.0085, h * 0.2, 0);
+    // outlets into the grommets
+    [-1, 1].forEach(function (s) { put(g, K.mesh(G.cyl(0.0088, 0.012, 16), hdpe2), s * 0.035, -0.005, 0); });
+    var mc = null;
+    if (o.mc !== false) { mc = Rk.masterCyl(K, { lines: o.lines, grommets: o.grommets }); put(g, mc, 0, -0.036, 0); }
+    g.userData = {
+      cap: cap, h: h, minY: minY, maxY: maxY, neckTop: h + 0.018, marks: marks, mc: mc,
+      lv: function (y) { return (y - 0.007) / (h - 0.014); },
+      setLevel: function (k) { liq.scale.y = Math.max(0.001, k); liq.visible = k > 0.003; },
+      setLevel2: function (k) { if (liq2) { liq2.scale.y = Math.max(0.001, k); liq2.visible = k > 0.003; } }
+    };
+    return g;
+  };
+
+  /** Reservoir + master cylinder bolted to an angle bracket (bench rig). `drop` = distance from the reservoir
+   *  bottom down to the surface the bracket stands on. Same userData as Rk.reservoir. */
+  Rk.mcRig = function (K, mat, drop, o) {
+    o = o || {};
+    var G = K.G, ax = drop - 0.036;                         // bore axis height above the surface
+    var res = Rk.reservoir(K, mat, { second: o.second, lines: Math.max(0.03, ax), grommets: true });
+    var br = new THREE.Group(), pm = K.M.clone('toolBlue', { color: 0x3a4652, roughness: 0.5, metalness: 0.3 });
+    var H = ax + 0.045;
+    put(br, K.mesh(G.rbox(0.006, H, 0.13, 0.002), pm), -0.082, H / 2, 0);
+    put(br, K.mesh(G.rbox(0.19, 0.006, 0.13, 0.002), pm), 0.01, 0.003, 0);
+    [-1, 1].forEach(function (s) {
+      var gs = K.mesh(G.extrude([[0, 0], [Math.min(0.07, ax), 0], [0, Math.min(0.09, ax)]], 0.004, 0.0008), pm); put(br, gs, -0.079, 0.006, s * 0.061);
+      [-0.05, 0.08].forEach(function (x) { var b = K.P.bolt({ r: 0.004, len: 0.01 }); put(br, b, x, 0.006, s * 0.048); });
+    });
+    put(br, K.mesh(G.cylX(0.019, 0.02, 24), 'rubber'), -0.094, ax, 0);   // pushrod boot behind the bracket
+    br.position.y = -drop; res.add(br);
+    return res;
+  };
+
+  /** Vacuum brake booster with firewall section, for the in-car view. Origin = master-cylinder flange centre (booster towards -X). */
+  Rk.booster = function (K, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), r = o.r || 0.118;
+    var blk = K.M.clone('blackOxide', { color: 0x1b1c1f, roughness: 0.38, metalness: 0.55 });
+    var k = r / 0.118;
+    var front = K.mesh(G.revolve([[0, 0], [0.03, 0], [0.034, 0.003], [0.058 * k, 0.005], [0.066 * k, 0.012], [0.095 * k, 0.018], [0.11 * k, 0.032], [0.116 * k, 0.05]], 56, true), blk);
+    var seam = K.mesh(G.revolve([[0.116 * k, 0.05], [0.1215 * k, 0.051], [0.1215 * k, 0.059], [0.116 * k, 0.06]], 56), K.M.clone(blk, { roughness: 0.3 }));
+    var rear = K.mesh(G.revolve([[0.116 * k, 0.06], [0.113 * k, 0.08], [0.1 * k, 0.098], [0.07 * k, 0.108], [0.04, 0.112], [0, 0.112]], 56, true), blk);
+    [front, seam, rear].forEach(function (m) { m.rotation.z = PI / 2; g.add(m); });
+    for (var i = 0; i < 12; i++) { var a = i / 12 * PI * 2, tab = K.mesh(G.box(0.012, 0.004, 0.012), blk); put(g, tab, -0.055, Math.cos(a) * (0.1215 * k), Math.sin(a) * (0.1215 * k)); tab.rotation.x = a; }
+    // vacuum check valve + hose
+    var cvx = -0.024, cvy = 0.078 * k, cvz = -0.05 * k;
+    var cv = K.mesh(G.revolve([[0, 0], [0.011, 0], [0.011, 0.004], [0.008, 0.006], [0.008, 0.016], [0.0095, 0.018], [0.0055, 0.022], [0.0055, 0.03], [0, 0.03]], 18), 'plasticWhite');
+    cv.rotation.z = -PI / 2; put(g, cv, cvx, cvy, cvz);
+    g.add(K.mesh(G.tube([[cvx + 0.024, cvy, cvz], [cvx + 0.06, cvy + 0.004, cvz - 0.004], [cvx + 0.09, cvy + 0.03, cvz - 0.03], [cvx + 0.1, cvy + 0.05, cvz - 0.09], [cvx + 0.1, cvy + 0.05, cvz - 0.2]], 0.0075, false, 40, 10), 'rubber'));
+    var clip = K.mesh(G.torus(0.0085, 0.0013, PI * 2, 16), 'steel'); clip.rotation.y = PI / 2; put(g, clip, cvx + 0.03, cvy, cvz);
+    // firewall (bulkhead) section with insulation pad and pressed ribs
+    var fw = K.M.carPaint ? K.M.carPaint(o.paint || 0x66707a, { roughness: 0.5, clearcoat: 0.4 }) : K.M.steelDark;
+    put(g, K.mesh(G.rbox(0.014, 0.62, 0.7, 0.004), fw), -0.121, -0.04, -0.02);
+    put(g, K.mesh(G.rbox(0.012, 0.36, 0.42, 0.006), 'fabric'), -0.111, 0, 0);
+    [-0.2, 0.19].forEach(function (z) { put(g, K.mesh(G.rbox(0.008, 0.5, 0.03, 0.004), fw), -0.113, -0.05, z + (z < 0 ? -0.07 : 0.07)); });
+    put(g, K.mesh(G.rbox(0.008, 0.03, 0.62, 0.004), fw), -0.113, 0.22, -0.02);
+    return g;
+  };
+
+  /** Large fluid syringe with a clear hose. Origin = barrel bottom (hose hangs to -Y), axis Y.
+   *  o = { r, len, hose (length, 0 = none), fluid: material }. userData.set(k) → plunger + fluid for fill 0..1; userData.plunger */
+  Rk.syringe = function (K, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), r = o.r || 0.012, L = o.len || 0.16, hose = o.hose == null ? 0.06 : o.hose;
+    var clear = K.M.clone('plasticWhite', { transparent: true, opacity: 0.38, roughness: 0.15, depthWrite: false, side: THREE.DoubleSide });
+    var barrel = K.mesh(G.lathe([[0.0028, -0.012], [0.0034, -0.003], [r * 0.75, 0], [r, 0.004], [r, L], [r + 0.0012, L]], 28), clear); barrel.renderOrder = 3; g.add(barrel);
+    var fl = K.mesh(G.extrude(G.rrect(r * 5.2, r * 2.5, r * 1.1), 0.0025, 0.0006), K.M.clone('plasticWhite', { transparent: true, opacity: 0.7 })); fl.rotation.x = PI / 2; put(g, fl, 0, L, 0);
+    var tickG = G.box(r * 0.9, 0.0007, 0.0006), tickM = K.M.plasticBlack;
+    for (var i = 1; i <= 8; i++) { var tk = K.mesh(tickG, tickM); put(g, tk, 0, 0.004 + i * (L - 0.02) / 8.6, r + 0.0002); if (i % 2) tk.scale.x = 0.55; tk.userData.noShadow = true; }
+    if (hose > 0) {
+      var hz = K.mesh(G.tube([[0, -0.006, 0], [0, -hose * 0.5, 0], [0.002, -hose, 0]], 0.0042, false, 16, 10), K.M.clone('glassClear', { opacity: 0.4, color: 0xe6eef2 })); hz.userData.noShadow = true; g.add(hz);
+    }
+    var fgeo = G.cyl(r - 0.0012, 1, 24, r - 0.0012); fgeo.translate(0, 0.5, 0);
+    var fill = K.mesh(fgeo, o.fluid || K.M.clone('brakeFluid')); fill.position.y = 0.003; fill.renderOrder = 1; fill.userData.noShadow = true; g.add(fill);
+    var pl = new THREE.Group();
+    put(pl, K.mesh(G.revolve([[0, 0], [r * 0.5, 0], [r - 0.0008, 0.0025], [r - 0.0008, 0.0045], [r - 0.002, 0.0055], [r - 0.0008, 0.0065], [r - 0.0008, 0.009], [0, 0.009]], 24), 'rubber'), 0, 0, 0);
+    var web = G.box(r * 1.5, L, 0.0016); web.translate(0, L / 2 + 0.009, 0);
+    pl.add(K.mesh(web, 'plasticWhite')); var w2 = K.mesh(web, 'plasticWhite'); w2.rotation.y = PI / 2; pl.add(w2);
+    put(pl, K.mesh(G.cyl(r * 0.82, 0.002, 20), 'plasticWhite'), 0, 0.011, 0);
+    put(pl, K.mesh(G.cyl(r * 1.45, 0.0035, 24), 'plasticWhite'), 0, L + 0.0105, 0);
+    g.add(pl);
+    var stroke = L - 0.03;
+    function set(k) { var y = 0.004 + k * stroke; pl.position.y = y; fill.scale.y = Math.max(0.0005, y - 0.003); fill.visible = k > 0.004; }
+    set(0);
+    g.userData = { plunger: pl, fill: fill, set: set, len: L, hose: hose };
+    return g;
+  };
+
+  /** Hand-held diagnostic tester. Upright in XY, screen faces +Z, origin = housing centre.
+   *  o = { w, h, d, color (K.M name), sw, sh (screen size), draw(ctx2d, W, H, state), state, px, cable: [[x,y,z]...] local points }
+   *  userData.screen = canvas panel (redraw(state)). */
+  Rk.scanTool = function (K, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), w = o.w || 0.11, h = o.h || 0.2, d = o.d || 0.032;
+    var sw = o.sw || w * 0.82, sh = o.sh || h * 0.48, col = o.color || 'toolYellow';
+    var body = K.mesh(G.rbox(w * 0.94, h * 0.97, d * 0.86, 0.008), 'plasticTex'); g.add(body);
+    // rubber over-mould: two end bumpers + side grips
+    var bm = K.M.clone(col, { roughness: 0.7 });
+    [-1, 1].forEach(function (s) {
+      put(g, K.mesh(G.rbox(w, h * 0.17, d, 0.011), bm), 0, s * (h * 0.415), 0);
+      put(g, K.mesh(G.rbox(w * 0.09, h * 0.5, d * 0.94, 0.004), bm), s * (w * 0.46), 0, 0);
+      for (var i = 0; i < 5; i++) put(g, K.mesh(G.rbox(w * 0.03, h * 0.035, d * 0.5, 0.002), 'gripRubber'), s * (w * 0.5), -h * 0.14 + i * h * 0.07, 0);
+    });
+    var sy = h * 0.14;
+    put(g, K.mesh(G.rbox(sw + 0.012, sh + 0.012, 0.004, 0.0015), 'blackGloss'), 0, sy, d * 0.43);
+    var scr = K.FX.canvasPanel(sw, sh, o.draw || function (x, W, H) { x.fillStyle = '#0d1a24'; x.fillRect(0, 0, W, H); }, { px: o.px || 512, state: o.state });
+    put(g, scr, 0, sy, d * 0.43 + 0.0023);
+    // keypad: d-pad ring + OK, two soft keys, ESC/ENTER row
+    var ky = sy - sh / 2 - h * 0.14, kz = d * 0.43;
+    var ring = K.mesh(G.torus(w * 0.115, w * 0.035, PI * 2, 28), 'plasticGrey'); ring.scale.z = 0.35; put(g, ring, 0, ky, kz + 0.001);
+    put(g, K.mesh(G.cylZ(w * 0.06, 0.005, 20), bm), 0, ky, kz + 0.001);
+    [-1, 1].forEach(function (s) {
+      put(g, K.mesh(G.rbox(w * 0.17, h * 0.045, 0.005, 0.0018), 'plasticGrey'), s * w * 0.3, ky + h * 0.035, kz + 0.0005);
+      put(g, K.mesh(G.rbox(w * 0.17, h * 0.045, 0.005, 0.0018), s < 0 ? K.M.clone('toolRed', { roughness: 0.7 }) : K.M.clone('hiOk', { emissiveIntensity: 0.15, roughness: 0.7 })), s * w * 0.3, ky - h * 0.035, kz + 0.0005);
+    });
+    // cable gland + OBD lead
+    var gl = K.mesh(G.revolve([[0, 0], [0.011, 0], [0.011, 0.006], [0.008, 0.01], [0.007, 0.03], [0, 0.03]], 16), 'rubber'); put(g, gl, 0, h * 0.5 - 0.002, 0);
+    if (o.cable) g.add(K.mesh(G.tube([[0, h * 0.5 + 0.024, 0]].concat(o.cable), 0.0042, false, 48, 8), 'rubber'));
+    g.userData = { screen: scr, w: w, h: h, d: d };
+    return g;
+  };
+
+  /** Brake pedal lever in the XY plane: pivot at the origin (axis Z), pad centre at (reach, -drop).
+   *  userData.pad = pad group (face normal points to -X/+Y, towards the driver's foot). */
+  Rk.pedalArm = function (K, reach, drop, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), n = 14, hw = 0.014, left = [], right = [], i;
+    var cx = reach * 0.12, cy = -drop * 0.62;                // control point → the typical forward sweep
+    for (i = 0; i <= n; i++) {
+      var u = i / n, a = (1 - u) * (1 - u), b = 2 * u * (1 - u), c = u * u;
+      var x = b * cx + c * reach, y = b * cy - c * drop;
+      var tx = 2 * (1 - u) * cx + 2 * u * (reach - cx), ty = 2 * (1 - u) * cy + 2 * u * (-drop - cy), l = Math.hypot(tx, ty) || 1;
+      var wv = hw * (1 - u * 0.35);
+      left.push([x - ty / l * wv, y + tx / l * wv]); right.unshift([x + ty / l * wv, y - tx / l * wv]);
+    }
+    var steel = K.M.clone('blackOxide', { color: 0x202226, roughness: 0.5 });
+    g.add(K.mesh(G.extrude(left.concat(right), 0.007, 0.0012, 4), steel));
+    put(g, K.mesh(G.cylZ(0.015, 0.05, 24), 'zinc'), 0, 0, 0);
+    put(g, K.mesh(G.cylZ(0.006, 0.07, 14), 'steel'), 0, 0, 0);
+    // pushrod clevis pin on the lever
+    var cu = 0.24, cb = 2 * cu * (1 - cu), cc = cu * cu;
+    var pin = K.mesh(G.cylZ(0.004, 0.03, 12), 'steel'); put(g, pin, cb * cx + cc * reach, cb * cy - cc * drop, 0);
+    g.userData.clevis = pin;
+    // pad: pressed steel plate + ribbed rubber cover, square to the lever end
+    var pad = new THREE.Group(); pad.position.set(reach, -drop, 0);
+    var ex = reach - cx, ey = -drop - cy; pad.rotation.z = Math.atan2(ey, ex) + PI / 2 + (o.padTilt || 0);
+    var pw = o.padW || 0.085, ph = o.padH || 0.055;
+    pad.add(K.mesh(G.rbox(0.006, ph * 0.9, pw * 0.94, 0.002), steel));
+    var rb = K.mesh(G.rbox(0.012, ph, pw, 0.004), 'rubber'); put(pad, rb, -0.007, 0, 0);
+    for (i = 0; i < 5; i++) put(pad, K.mesh(G.rbox(0.004, ph * 0.1, pw * 0.86, 0.0012), 'gripRubber'), -0.0135, (i - 2) * ph * 0.19, 0);
+    g.add(pad); g.userData.pad = pad;
+    return g;
+  };
+
+  /** Work boot + lower leg. Origin under the ball of the foot (sole on y = 0), toe towards +X, leg rises from the heel. */
+  Rk.boot = function (K, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), L = 0.29, W = 0.105;
+    var lea = K.M.clone('leather', { color: o.color || 0x4a3526, roughness: 0.7 });
+    // outsole from the footprint outline
+    var fp = [], i, n = 24;
+    for (i = 0; i <= n; i++) { var a = -PI / 2 + i / n * PI; fp.push([0.075 + Math.cos(a) * 0.045, Math.sin(a) * W * 0.5]); }
+    for (i = 0; i <= n; i++) { var b = PI / 2 + i / n * PI; fp.push([-0.17 + Math.cos(b) * 0.04, Math.sin(b) * W * 0.4]); }
+    var sole = K.mesh(G.extrude(fp, 0.018, 0.003, 6), 'rubber'); sole.rotation.x = -PI / 2; put(g, sole, 0, 0.009, 0);
+    put(g, K.mesh(G.rbox(0.075, 0.014, W * 0.8, 0.004), 'rubber'), -0.165, 0.007, 0);
+    for (i = 0; i < 6; i++) put(g, K.mesh(G.box(0.012, 0.004, W * 0.82), 'gripRubber'), -0.045 + i * 0.028, 0.002, 0);
+    // upper: toe cap, vamp, quarter + collar
+    var toe = K.mesh(new THREE.SphereGeometry(0.05, 24, 12, 0, PI * 2, 0, PI / 2), lea); toe.scale.set(1.15, 0.95, W * 0.5 / 0.05 * 0.96); put(g, toe, 0.062, 0.018, 0);
+    var vamp = K.mesh(G.extrude([[-0.2, 0], [0.07, 0], [0.075, 0.03], [0.02, 0.058], [-0.06, 0.085], [-0.075, 0.15], [-0.2, 0.15], [-0.21, 0.07]], W * 0.86, 0.012, 6), lea); put(g, vamp, 0, 0.018, 0);
+    var collar = K.mesh(G.torus(0.046, 0.011, PI * 2, 24), 'leather'); collar.rotation.x = PI / 2; collar.scale.set(1.35, 0.95, 1); put(g, collar, -0.137, 0.172, 0);
+    var tongue = K.mesh(G.rbox(0.07, 0.008, 0.04, 0.003), 'leather'); tongue.rotation.z = -0.95; put(g, tongue, -0.045, 0.1, 0);
+    for (i = 0; i < 5; i++) { var lace = K.mesh(G.cylZ(0.002, W * 0.5, 6), K.M.clone('fabric', { color: 0xb99b5a })); lace.rotation.x = (i % 2 ? 0.25 : -0.25); put(g, lace, -0.012 - i * 0.014, 0.076 + i * 0.019, 0); }
+    put(g, K.mesh(G.rbox(0.04, 0.012, W * 0.9, 0.004), K.M.clone('steelDark', { color: 0x2b2d31 })), 0.085, 0.02, 0).visible = false;
+    // trouser leg
+    var tr = new THREE.MeshStandardMaterial({ color: o.trousers || 0x23272e, roughness: 0.92 }); K.M.detail(tr, { pattern: 'weave', scale: 700, bump: 0.9, rough: 0.04, color: 0.08 });
+    var leg = K.mesh(G.revolve([[0, 0], [0.058, 0], [0.062, 0.02], [0.066, 0.3], [0.07, 0.42], [0, 0.42]], 20, true), tr); leg.rotation.z = -(o.legLean || 0.12); put(g, leg, -0.137, 0.155, 0);
+    return g;
+  };
+
+  /** Aerosol can (brake cleaner etc.). Origin = base centre, nozzle sprays towards +X from the top.
+   *  o = { r, h, color, title, sub, straw } */
+  Rk.sprayCan = function (K, o) {
+    o = o || {};
+    var G = K.G, g = new THREE.Group(), r = o.r || 0.0325, h = o.h || 0.2;
+    put(g, K.mesh(G.revolve([[0, 0.004], [r * 0.7, 0.003], [r - 0.003, 0], [r, 0.003], [r, h - 0.012], [r - 0.002, h - 0.009], [r * 0.62, h + 0.004], [r * 0.5, h + 0.006], [r * 0.5, h + 0.009], [0.008, h + 0.012], [0, h + 0.012]], 40), K.M.clone('alu', { roughness: 0.25 })), 0, 0, 0);
+    var title = o.title || 'BRAKE CLEANER', sub = o.sub || '500 ml', hex = o.color || '#c8262b';
+    var tex = K.FX.canvasPanel(0.2, h - 0.03, function (x, W, H) {
+      x.fillStyle = hex; x.fillRect(0, 0, W, H);
+      x.fillStyle = '#ffffff'; x.fillRect(0, H * 0.72, W, H * 0.1); x.fillStyle = '#17181b'; x.fillRect(0, H * 0.84, W, H * 0.16);
+      for (var k = 0; k < 3; k++) {
+        var ox = W * k * 0.5;
+        x.fillStyle = '#ffffff'; x.textAlign = 'center'; x.font = 'bold ' + Math.round(H * 0.1) + 'px system-ui, sans-serif';
+        title.split(' ').forEach(function (wd, j) { x.fillText(wd, ox, H * (0.2 + j * 0.12)); });
+        x.font = Math.round(H * 0.055) + 'px system-ui, sans-serif'; x.fillText(sub, ox, H * 0.52);
+        x.fillStyle = '#17181b'; x.fillText('⚠ ' + (o.warn || 'F+'), ox, H * 0.795);
+        x.fillStyle = '#f2b705'; x.beginPath(); x.moveTo(ox + W * 0.15, H * 0.58); x.lineTo(ox + W * 0.2, H * 0.68); x.lineTo(ox + W * 0.1, H * 0.68); x.closePath(); x.fill();
+      }
+    }, { px: 512 });
+    var lab = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.0004, r + 0.0004, h - 0.03, 40, 1, true), Rk.litMat(tex, { roughness: 0.32, metalness: 0.35 })); lab.userData.noShadow = true; put(g, lab, 0, (h - 0.03) / 2 + 0.01, 0);
+    // actuator
+    put(g, K.mesh(G.revolve([[0, 0], [r * 0.5, 0], [r * 0.5, 0.004], [0.01, 0.008], [0.01, 0.022], [0.0085, 0.024], [0, 0.024]], 24), 'plasticWhite'), 0, h + 0.011, 0);
+    put(g, K.mesh(G.cylX(0.0028, 0.008, 10), 'plasticWhite'), 0.011, h + 0.027, 0);
+    if (o.straw !== false) put(g, K.mesh(G.cylX(0.0011, 0.11, 8), K.M.clone('toolRed')), 0.068, h + 0.027, 0);
+    g.userData = { nozzle: new THREE.Vector3(o.straw !== false ? 0.123 : 0.015, h + 0.027, 0), h: h };
+    return g;
+  };
+  /* r1-kit:end */
+
   /* =================================================================== OVERVIEW */
   R('brake.overview', {
     duration: 9, camera: { pos: [-0.42, CY + 0.36, 0.5], target: [-0.1, CY + 0.02, -0.02], fov: 36 }, shadow: 0.8, thumbT: 5,

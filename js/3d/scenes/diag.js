@@ -132,8 +132,8 @@
   /** Instrument cluster: binnacle with visor, canvas face, chrome dial bezels and 3D needles. Returns { group, face, needles } */
   D.cluster = function (K, draw, state) {
     var g = new THREE.Group();
-    var side = K.G.shape([[-0.075, -0.1], [0.012, -0.1], [0.012, 0.085], [0.03, 0.1], [0.03, 0.112], [-0.02, 0.112], [-0.075, 0.06]]);
-    var hood = K.mesh(K.G.extrude(side, 0.46, 0.012, 6), 'plasticTex'); hood.rotation.y = -PI / 2; hood.position.z = -0.012; g.add(hood);
+    var side = K.G.shape([[-0.075, -0.1], [0.0, -0.1], [0.0, 0.088], [0.05, 0.1], [0.05, 0.112], [-0.02, 0.112], [-0.075, 0.06]]);
+    var hood = K.mesh(K.G.extrude(side, 0.46, 0.012, 6), 'plasticTex'); hood.rotation.y = -PI / 2; hood.position.z = -0.02; g.add(hood);
     var recess = K.mesh(K.G.rbox(0.4, 0.17, 0.01, 0.004), 'plasticBlack'); recess.position.z = -0.004; g.add(recess);
     var face = K.FX.canvasPanel(0.38, 0.15, draw, { px: 760, state: state }); face.position.z = 0.002; g.add(face);
     var needles = [];
@@ -144,7 +144,7 @@
       var nd = K.mesh(K.G.box(0.0022, 0.046, 0.0012, 0), K.M.clone('hiDanger', { emissiveIntensity: 0.9 })); nd.position.y = 0.02; nd.userData.noShadow = true; piv.add(nd);
       piv.rotation.z = i ? 1.9 : 1.2; g.add(piv); needles.push(piv);
     });
-    var glass = K.mesh(K.G.box(0.4, 0.17, 0.0015, 0), 'glassClear'); glass.position.z = 0.014; glass.userData.noShadow = true; g.add(glass);
+    var glass = K.mesh(K.G.box(0.4, 0.17, 0.0015, 0), K.M.clone('glassClear', { opacity: 0.06, envMapIntensity: 0.25, roughness: 0.05 })); glass.position.z = 0.014; glass.userData.noShadow = true; g.add(glass);
     return { group: g, face: face, needles: needles };
   };
 
@@ -210,6 +210,7 @@
     });
     var label = K.FX.canvasPanel(0.07, 0.035, function (x, w, h) { x.fillStyle = '#e9ebee'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = 'bold ' + h * 0.3 + 'px ' + FONT; x.fillText('ECU 0 281 0xx', w * 0.06, h * 0.4); for (var i = 0; i < 26; i++) { x.fillRect(w * 0.06 + i * w * 0.033, h * 0.55, w * (i % 3 ? 0.012 : 0.02), h * 0.32); } }, { px: 256 });
     label.rotation.x = -PI / 2; label.position.set(-0.06, 0.0375, 0); g.add(label);
+    g.userData.label = label;
     return g;
   };
 
@@ -337,8 +338,10 @@
       var redC = N.croc(K, true, 0.75), blkC = N.croc(K, false, 0.75);
       root.add(redC); root.add(blkC);
       var chW = new THREE.Vector3(-0.27, 0.03, 0.08);
-      root.add(K.mesh(K.G.tube([chW, [-0.1, 0.02, 0.2], [0.2, 0.03, 0.24], [0.32, 0.2, 0.1], [0.25, 0.3, 0.05]], 0.0035), K.M.clone('toolRed', { roughness: 0.6 })));
-      root.add(K.mesh(K.G.tube([chW.clone().add(new THREE.Vector3(-0.02, 0, 0)), [-0.3, 0.03, -0.05], [-0.34, 0.2, -0.02], [-0.25, 0.3, 0.05]], 0.0035), 'rubber'));
+      var bp = bat.userData.pos, bn = bat.userData.neg;
+      var rT = new THREE.Vector3(bp.x + 0.077, bp.y + 0.002, bp.z), nT = new THREE.Vector3(bn.x - 0.077, bn.y + 0.002, bn.z);
+      root.add(K.mesh(K.G.tube([chW, [-0.1, 0.02, 0.22], [0.2, 0.012, 0.26], [0.33, 0.04, 0.2], [rT.x + 0.1, rT.y - 0.02, rT.z + 0.05], [rT.x + 0.04, rT.y + 0.012, rT.z], rT], 0.0035, false, 60), K.M.clone('toolRed', { roughness: 0.6 })));
+      root.add(K.mesh(K.G.tube([chW.clone().add(new THREE.Vector3(-0.02, 0, 0)), [-0.3, 0.012, -0.03], [nT.x - 0.1, 0.05, nT.z - 0.02], [nT.x - 0.07, nT.y + 0.02, nT.z], nT], 0.0035, false, 50), 'rubber'));
       var meter = { group: N.meter(K, { v: '11.8', c: '#8a1c1c' }) }; meter.screen = meter.group.userData.disp;
       meter.group.position.set(0.32, 0.085, 0.2); meter.group.rotation.set(-0.5, 0.35, 0); root.add(meter.group);
       var cableR = null;
@@ -346,8 +349,8 @@
         root: root,
         update: function (t) {
           var k = T.seg(t, 1.2, 2.6);
-          redC.position.copy(bat.userData.pos).add(new THREE.Vector3((1 - k) * 0.15, 0.004 + (1 - k) * 0.1, 0)); redC.rotation.set(0, 0, 0.5);
-          blkC.position.copy(bat.userData.neg).add(new THREE.Vector3(-(1 - k) * 0.15, 0.004 + (1 - k) * 0.1, 0)); blkC.rotation.set(0, PI, 0.5);
+          redC.position.set(bp.x, bp.y - 0.022 + (1 - k) * 0.07, bp.z); redC.rotation.set(0, 0, 0.3);
+          blkC.position.set(bn.x, bn.y - 0.022 + (1 - k) * 0.07, bn.z); blkC.rotation.set(0, PI, 0.3);
           redC.userData.setOpen(1 - T.seg(t, 2.3, 2.7)); blkC.userData.setOpen(1 - T.seg(t, 2.3, 2.7));
           var on = t > 2.8;
           chScreen.userData.redraw(on ? 1 : 0);
@@ -408,17 +411,57 @@
     duration: 7, camera: { pos: [0.22, 0.3, 0.42], target: [-0.04, 0.41, 0], fov: 44 }, shadow: 1.2, thumbT: 4,
     build: function (ctx, K) {
       var T = K.T, root = new THREE.Group();
-      var floor = K.mesh(K.G.box(1.4, 0.02, 1), 'fabric'); floor.position.set(0, 0.0, 0.1); root.add(floor);
-      var dash = K.mesh(K.G.rbox(1.4, 0.25, 0.4, 0.04), 'plasticTex'); dash.position.set(0, 0.62, -0.2); root.add(dash);
-      var knee = K.mesh(K.G.rbox(0.9, 0.1, 0.08, 0.02), 'plasticBlack'); knee.position.set(-0.1, 0.5, -0.06); root.add(knee);
-      var col = K.mesh(K.G.cyl(0.045, 0.45, 24), 'plasticBlack'); col.position.set(0.38, 0.62, 0.05); col.rotation.x = 1.0; root.add(col);
-      var wheel = K.mesh(K.G.torus(0.18, 0.018, PI * 2, 48), 'leather'); wheel.position.set(0.38, 0.78, 0.25); wheel.rotation.x = -0.55; root.add(wheel);
-      // pedals
-      [0.15, 0.32].forEach(function (x, i) {
-        var arm = K.mesh(K.G.box(0.02, 0.3, 0.02), 'steelDark'); arm.position.set(x, 0.32, -0.12); arm.rotation.x = 0.3; root.add(arm);
-        var pad = K.mesh(K.G.rbox(i ? 0.11 : 0.08, 0.07, 0.015, 0.006), 'rubber'); pad.position.set(x, 0.18, -0.07); pad.rotation.x = 0.3; root.add(pad);
+      var manual = /octavia|yaris|jumper/.test(ctx.vehicle);
+      var carpet = K.M.clone('fabric', { color: 0x565a61 }), dashM = K.M.clone('plasticTex', { color: 0x3a3e44 }), trimM = K.M.clone('plasticTex', { color: 0x2a2d32 });
+      // footwell: carpet, toe board, ribbed rubber mat, dead pedal
+      var floor = K.mesh(K.G.rbox(1.4, 0.03, 1, 0.01), carpet); floor.position.set(0, -0.005, 0.1); root.add(floor);
+      var toe = K.mesh(K.G.rbox(1.4, 0.5, 0.03, 0.01), carpet); toe.position.set(0, 0.2, -0.36); toe.rotation.x = -0.35; root.add(toe);
+      var mat = K.mesh(K.G.rbox(0.52, 0.008, 0.5, 0.004), 'rubber'); mat.position.set(0.2, 0.014, 0.12); root.add(mat);
+      var ribG = K.G.rbox(0.46, 0.004, 0.012, 0.002);
+      for (var mr = 0; mr < 12; mr++) { var rb = K.mesh(ribG, 'rubber'); rb.position.set(0.2, 0.02, -0.08 + mr * 0.036); root.add(rb); }
+      var dead = K.mesh(K.G.rbox(0.09, 0.2, 0.02, 0.006), 'plasticTex'); dead.position.set(-0.3, 0.12, -0.2); dead.rotation.x = -0.6; root.add(dead);
+      // dashboard cross-section swept across the cabin, lower trim panel with access lid, hood release
+      var dash = K.mesh(K.G.extrude(K.G.shape([[-0.4, 0.52], [-0.4, 0.76], [-0.06, 0.785], [0.0, 0.73], [0.008, 0.6], [-0.015, 0.52], [-0.07, 0.48], [-0.2, 0.49]]), 1.4, 0.014, 6), dashM);
+      dash.rotation.y = -PI / 2; root.add(dash);
+      var knee = K.mesh(K.G.extrude(K.G.shape([[-0.2, 0.47], [-0.2, 0.5], [-0.06, 0.5], [-0.012, 0.535], [0.0, 0.52], [-0.035, 0.455], [-0.1, 0.44]]), 0.92, 0.006, 4), trimM);
+      knee.rotation.y = -PI / 2; knee.position.x = -0.1; root.add(knee);
+      var lid = K.mesh(K.G.rbox(0.2, 0.05, 0.004, 0.002), dashM); lid.position.set(-0.36, 0.5, -0.006); lid.rotation.x = 0.55; root.add(lid);
+      var lidPull = K.mesh(K.G.rbox(0.04, 0.008, 0.004, 0.002), 'plasticBlack'); lidPull.position.set(-0.36, 0.482, -0.016); lidPull.rotation.x = 0.55; root.add(lidPull);
+      [-0.5, 0.3].forEach(function (x) { var sc = K.mesh(K.G.cyl(0.005, 0.003, 10), 'blackOxide'); sc.position.set(x, 0.455, -0.045); sc.rotation.x = 0.5; root.add(sc); });
+      var hoodRel = K.mesh(K.G.rbox(0.05, 0.016, 0.05, 0.005), K.M.clone('plasticBlack', { color: 0x2a2d31 })); hoodRel.position.set(-0.5, 0.43, -0.07); hoodRel.rotation.x = 0.3; root.add(hoodRel);
+      var vent = K.mesh(K.G.rbox(0.1, 0.02, 0.05, 0.006), 'plasticBlack'); vent.position.set(0.15, 0.46, -0.16); root.add(vent);
+      // steering column shroud with stalks, wheel with spokes and airbag pad
+      var colG = new THREE.Group(); colG.position.set(0.38, 0.62, 0.05); colG.rotation.x = 1.0; root.add(colG);
+      colG.add(K.mesh(K.G.rbox(0.11, 0.42, 0.1, 0.03), 'plasticTex'));
+      var seam = K.mesh(K.G.box(0.113, 0.4, 0.002, 0), 'blackOxide'); colG.add(seam);
+      [-1, 1].forEach(function (sd) {
+        var stalk = K.mesh(K.G.cylX(0.008, 0.12, 12), 'plasticBlack'); stalk.position.set(sd * 0.1, 0.15, 0.01); stalk.rotation.z = sd * 0.25; colG.add(stalk);
+        var knob = K.mesh(K.G.cylX(0.011, 0.03, 14), 'plasticTex'); knob.position.set(sd * 0.155, 0.164, 0.01); knob.rotation.z = sd * 0.25; colG.add(knob);
       });
-      var bracket = K.mesh(K.G.rbox(0.08, 0.03, 0.05, 0.005), 'plasticTex'); bracket.position.set(-0.05, 0.435, -0.04); root.add(bracket);
+      var shaft = K.mesh(K.G.cyl(0.014, 0.2, 14), 'steelDark'); shaft.position.y = -0.3; colG.add(shaft);
+      var wheel = new THREE.Group(); wheel.position.set(0.38, 0.78, 0.25); wheel.rotation.x = -0.55; root.add(wheel);
+      wheel.add(K.mesh(K.G.torus(0.18, 0.016, PI * 2, 56), 'leather'));
+      var hub = K.mesh(K.G.rbox(0.13, 0.1, 0.05, 0.03), 'plasticTex'); hub.position.z = -0.03; wheel.add(hub);
+      var badge = K.mesh(K.G.cylZ(0.016, 0.003, 20), 'chrome'); badge.position.z = -0.004; wheel.add(badge);
+      [[0.115, 0.012, 0], [-0.115, 0.012, PI], [0, -0.11, -PI / 2]].forEach(function (sp) {
+        var spoke = K.mesh(K.G.rbox(0.1, 0.034, 0.02, 0.008), 'plasticTex'); spoke.position.set(sp[0], sp[1], -0.03); spoke.rotation.z = sp[2]; wheel.add(spoke);
+        var trim = K.mesh(K.G.rbox(0.07, 0.006, 0.004, 0.002), 'alu'); trim.position.set(sp[0], sp[1], -0.019); trim.rotation.z = sp[2]; wheel.add(trim);
+      });
+      // pedal box: pivot bracket, pressed-steel arms, rubber pads with ribs
+      var pbox = K.mesh(K.G.rbox(manual ? 0.36 : 0.22, 0.05, 0.08, 0.008), 'steelDark'); pbox.position.set(manual ? 0.1 : 0.17, 0.5, -0.24); root.add(pbox);
+      var padRib = K.G.rbox(0.07, 0.006, 0.004, 0.0015);
+      (manual ? [[0.02, 0], [0.16, 0], [0.31, 1]] : [[0.13, 2], [0.31, 1]]).forEach(function (pd) {
+        var x = pd[0], acc = pd[1] === 1, wide = pd[1] === 2;
+        var arm = K.mesh(K.G.tube([[x, 0.5, -0.24], [x, 0.38, -0.2], [x, 0.26, -0.11], [x, acc ? 0.2 : 0.21, -0.075]], 0.009, false, 16, 6), 'steelDark'); arm.scale.x = 0.6; arm.position.x = x * 0.4; root.add(arm);
+        var pad = new THREE.Group(); pad.position.set(x, acc ? 0.15 : 0.19, acc ? -0.05 : -0.068); pad.rotation.x = acc ? 0.5 : 0.3; root.add(pad);
+        var pw = acc ? 0.05 : wide ? 0.12 : 0.075, ph = acc ? 0.14 : 0.065;
+        pad.add(K.mesh(K.G.rbox(pw, ph, 0.006, 0.003), 'steel'));
+        pad.add(K.at(K.mesh(K.G.rbox(pw + 0.006, ph + 0.006, 0.008, 0.004), 'rubber'), 0, 0, 0.005));
+        for (var q = 0; q < (acc ? 7 : 4); q++) { var pr = K.mesh(padRib, 'rubber'); pr.scale.x = (pw - 0.012) / 0.07; pr.position.set(0, -ph / 2 + 0.012 + q * (acc ? 0.019 : 0.014), 0.0095); pad.add(pr); }
+      });
+      // OBD socket in its bracket under the dash edge, loom to the body harness
+      var bracket = K.mesh(K.G.rbox(0.085, 0.012, 0.05, 0.004), 'plasticTex'); bracket.position.set(-0.05, 0.447, -0.045); bracket.rotation.x = 0.1; root.add(bracket);
+      root.add(K.mesh(K.G.tube([[-0.05, 0.435, -0.03], [-0.06, 0.45, -0.1], [-0.12, 0.46, -0.18], [-0.3, 0.47, -0.22]], 0.006), 'fabric'));
       var port = D.obdPort(K); port.position.set(-0.05, 0.425, -0.01); port.rotation.x = 0.5; root.add(port);
       var plug = D.obdPlug(K); root.add(plug);
       var cable = K.mesh(K.G.tube([[0, 0, 0.05], [0, -0.05, 0.25], [0.2, -0.38, 0.45]], 0.004), 'rubber'); plug.add(cable);
@@ -585,25 +628,39 @@
     build: function (ctx, K) {
       var root = new THREE.Group();
       root.add(D.bench(K, 1.4, 0.7, 0));
-      // coolant sensor in a thermostat housing
-      var hous = K.mesh(K.G.rbox(0.12, 0.08, 0.1, 0.02), 'aluCast'); hous.position.set(-0.45, 0.06, 0); root.add(hous);
-      var hose = K.mesh(K.G.tube([[-0.51, 0.06, 0], [-0.62, 0.06, 0.02], [-0.66, 0.05, 0.12]], 0.022), 'rubber'); root.add(hose);
+      // thermostat housing (cast alu, flanged, two bolts) with hose + clamp, and the coolant temperature sensor screwed in
+      var lg = new THREE.Group(); lg.position.x = 0.09; root.add(lg);
+      var hous = new THREE.Group(); hous.position.set(-0.45, 0.01, 0); lg.add(hous);
+      hous.add(K.mesh(K.G.extrude(K.G.shape([[-0.075, -0.045], [0.075, -0.045], [0.09, -0.02], [0.09, 0.02], [0.075, 0.045], [-0.075, 0.045], [-0.09, 0.02], [-0.09, -0.02]]), 0.012, 0.002, 3), 'aluCast').rotateX(PI / 2).translateZ(-0.006));
+      hous.add(K.at(K.mesh(K.G.lathe([[0, 0], [0.052, 0], [0.052, 0.03], [0.046, 0.052], [0.03, 0.068], [0.012, 0.074], [0, 0.074]], 28), 'aluCast'), 0, 0.012, 0));
+      [-0.074, 0.074].forEach(function (x) { hous.add(K.at(K.mesh(K.G.cyl(0.011, 0.004, 14), 'zinc'), x, 0.014, 0)); hous.add(K.at(K.mesh(K.G.hex(0.0075, 0.007), 'zinc'), x, 0.02, 0)); });
+      var neck = K.mesh(K.G.revolve([[0.012, 0], [0.02, 0], [0.02, 0.05], [0.0225, 0.054], [0.0225, 0.06], [0.02, 0.064], [0.012, 0.064]], 20), 'aluCast'); neck.rotation.z = PI / 2; neck.position.set(-0.035, 0.045, 0); hous.add(neck);
+      var boss = K.mesh(K.G.cyl(0.014, 0.016, 16), 'aluCast'); boss.position.set(0, 0.09, 0); hous.add(boss);
+      var hose = K.mesh(K.G.tube([[-0.51, 0.055, 0], [-0.6, 0.055, 0.005], [-0.66, 0.05, 0.05], [-0.68, 0.04, 0.16]], 0.024, false, 30, 14), 'rubber'); lg.add(hose);
+      var clampB = K.mesh(K.G.revolve([[0.0245, 0], [0.0262, 0], [0.0262, 0.011], [0.0245, 0.011]], 22), 'steel'); clampB.rotation.z = PI / 2; clampB.position.set(-0.515, 0.055, 0); lg.add(clampB);
+      var clampS = K.mesh(K.G.rbox(0.012, 0.01, 0.016, 0.002), 'zinc'); clampS.position.set(-0.52, 0.084, 0); lg.add(clampS);
       var sensor = new THREE.Group();
-      sensor.add(K.at(K.mesh(K.G.hex(0.012, 0.012), 'brass'), 0, 0, 0));
-      sensor.add(K.at(K.mesh(K.G.rbox(0.02, 0.025, 0.02, 0.004), 'plasticGrey'), 0, 0.018, 0));
-      sensor.position.set(-0.45, 0.105, 0); root.add(sensor);
-      var conn = K.mesh(K.G.rbox(0.03, 0.025, 0.025, 0.005), 'plasticBlack'); conn.position.set(-0.45, 0.145, 0); root.add(conn);
-      var wirePts = [[-0.45, 0.16, 0], [-0.4, 0.2, 0.05], [-0.1, 0.12, 0.12], [0.2, 0.1, 0.05], [0.33, 0.1, 0]];
-      var harness = K.mesh(K.G.tube(wirePts, 0.007), 'plasticBlack'); root.add(harness);
-      var ecu = new THREE.Group();
-      ecu.add(K.mesh(K.G.rbox(0.22, 0.05, 0.16, 0.008), 'alu'));
-      for (var i = 0; i < 8; i++) { var f = K.mesh(K.G.box(0.2, 0.012, 0.004), 'alu'); f.position.set(0, 0.03, -0.07 + i * 0.02); ecu.add(f); }
-      var ec = K.mesh(K.G.rbox(0.06, 0.03, 0.05, 0.005), 'plasticBlack'); ec.position.set(-0.13, 0, 0); ecu.add(ec);
-      ecu.position.set(0.47, 0.03, 0); root.add(ecu);
+      sensor.add(K.at(K.mesh(K.G.revolve([[0, 0], [0.004, 0], [0.005, 0.004], [0.005, 0.014], [0.0065, 0.014], [0.0065, 0.022], [0, 0.022]], 14), 'brass'), 0, -0.03, 0));
+      sensor.add(K.at(K.mesh(K.G.hex(0.011, 0.008), 'brass'), 0, -0.004, 0));
+      sensor.add(K.at(K.mesh(K.G.revolve([[0, 0], [0.009, 0], [0.009, 0.004], [0.0075, 0.006], [0.0075, 0.02], [0, 0.02]], 16), K.M.clone('plasticGrey', { color: 0x3b6ea8 })), 0, 0.004, 0));
+      sensor.position.set(-0.45, 0.118, 0); lg.add(sensor);
+      // 2-pin plug with locking tab and seal, two wires into a taped loom
+      var conn = new THREE.Group();
+      conn.add(K.mesh(K.G.rbox(0.024, 0.03, 0.02, 0.004), 'plasticBlack'));
+      conn.add(K.at(K.mesh(K.G.rbox(0.012, 0.016, 0.004, 0.0015), K.M.clone('plasticGrey', { color: 0x55595f })), 0, 0.0, 0.012));
+      conn.add(K.at(K.mesh(K.G.rbox(0.026, 0.004, 0.022, 0.0015), K.M.clone('rubber', { color: 0x2f7d46 })), 0, -0.014, 0));
+      [-0.005, 0.005].forEach(function (x, i) { conn.add(K.mesh(K.G.tube([[x, 0.014, 0], [x, 0.03, 0.002], [x * 0.4 + 0.012, 0.045, 0.012]], 0.0017, false, 10, 6), K.M.clone('plasticGrey', { color: i ? 0x6a4a2a : 0x2e7fd6 }))); });
+      conn.position.set(-0.45, 0.158, 0); lg.add(conn);
+      var wirePts = [[-0.348, 0.203, 0.012], [-0.31, 0.22, 0.05], [-0.08, 0.03, 0.14], [0.1, 0.022, 0.06], [0.18, 0.023, 0]];
+      var harness = K.mesh(K.G.tube(wirePts, 0.0065, false, 60, 10), 'fabric'); root.add(harness);
+      [0.18, 0.42, 0.66, 0.9].forEach(function (u) { var c0 = new THREE.CatmullRomCurve3(wirePts.map(K.v3)); var tp = K.mesh(K.G.cyl(0.0075, 0.014, 10), K.M.clone('plasticBlack', { roughness: 0.35 })); tp.position.copy(c0.getPoint(u)); tp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c0.getTangent(u)); root.add(tp); });
+      var ecu = D.ecu(K); ecu.position.set(0.42, 0.005, 0); root.add(ecu);
       var curve = new THREE.CatmullRomCurve3(wirePts.map(K.v3));
       var pulse = K.mesh(K.G.sphere(0.012, 16), K.M.clone('hiDanger')); pulse.userData.noShadow = true; root.add(pulse);
       var parts = [sensor, conn, harness, ecu];
+      ecu.remove(ecu.userData.label);   // canvas label has no emissive channel
       var glows = parts.map(function (p) { return K.FX.glow(p, 0xe5484d); });
+      ecu.add(ecu.userData.label);
       return {
         root: root,
         update: function (t) {
@@ -613,7 +670,7 @@
         },
         labels: [
           { text: V('Snímač', 'Sensor'), at: sensor }, { text: V('Konektor', 'Connector'), at: conn },
-          { text: V('Kabeláž', 'Wiring'), at: [-0.1, 0.16, 0.12] }, { text: V('Řídicí jednotka', 'Control unit'), at: ecu }
+          { text: V('Kabeláž', 'Wiring'), at: [-0.08, 0.07, 0.14] }, { text: V('Řídicí jednotka', 'Control unit'), at: ecu }
         ],
         captions: [
           { text: V('P0117: teplota chladiva – signál nízký', 'P0117: coolant temp – signal low') },

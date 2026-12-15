@@ -67,6 +67,63 @@
   }
   S.liftRig = liftRig;
 
+  /* ------------------------------------------------------------ local models */
+  /** Outer body surface (car-local z, +Z side) at car-local (x, y); falls back to W/2 when nothing is hit. */
+  function sideZ(c, x, y) {
+    c.group.updateMatrixWorld(true);
+    var o = c.group.localToWorld(new THREE.Vector3(x, y, c.dims.W)), dir = new THREE.Vector3(0, 0, -1).transformDirection(c.group.matrixWorld);
+    var h = new THREE.Raycaster(o, dir, 0, c.dims.W).intersectObject(c.body, true)[0];
+    return h ? c.group.worldToLocal(h.point.clone()).z : c.dims.W / 2;
+  }
+  /** Instrument-cluster parking-brake telltale: round black bezel with a red (P) lens. Faces +Z, Ø 0.25 m (a sign, not to scale). */
+  function brakeTelltale(K) {
+    var g = new THREE.Group();
+    var bezel = K.mesh(K.G.revolve([[0, -0.016], [0.118, -0.016], [0.127, -0.008], [0.127, 0.008], [0.118, 0.016], [0.108, 0.016], [0.104, 0.007], [0, 0.007]], 56), 'plasticBlack');
+    bezel.rotation.x = PI / 2; g.add(bezel);
+    var lip = K.mesh(K.G.torus(0.1215, 0.0035, PI * 2, 56), 'chrome'); lip.position.z = 0.0145; g.add(lip);
+    function draw(x, W, H) {
+      var cx = W / 2, cy = H / 2, r = W * 0.5;
+      var gr = x.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+      gr.addColorStop(0, '#5a0d10'); gr.addColorStop(1, '#22060a');
+      x.fillStyle = gr; x.beginPath(); x.arc(cx, cy, r * 0.99, 0, PI * 2); x.fill();
+      x.strokeStyle = '#ff4338'; x.fillStyle = '#ff4338'; x.lineCap = 'round'; x.shadowColor = '#ff2a1f'; x.shadowBlur = W * 0.05;
+      x.lineWidth = W * 0.055; x.beginPath(); x.arc(cx, cy, r * 0.5, 0, PI * 2); x.stroke();
+      x.beginPath(); x.arc(cx, cy, r * 0.74, PI * 0.78, PI * 1.22); x.stroke();
+      x.beginPath(); x.arc(cx, cy, r * 0.74, -PI * 0.22, PI * 0.22); x.stroke();
+      x.font = '800 ' + Math.round(W * 0.36) + 'px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.fillText('P', cx + W * 0.005, cy + W * 0.02);
+    }
+    [1, -1].forEach(function (sd) {
+      var lens = K.FX.canvasPanel(0.21, 0.21, draw, { px: 256, transparent: true });
+      lens.position.z = sd * (sd > 0 ? 0.0075 : 0.0165); if (sd < 0) lens.rotation.y = PI; g.add(lens);
+    });
+    return g;
+  }
+  /** Jacking-point marker: reinforced pinch-weld section with two locating notches, the small ▼ sill mark that
+   *  real cars carry above it, a pulsing target ring (userData.ring) and an arrow rising from the floor. dz = sill face offset. */
+  function jackMark(K, y, dz) {
+    var m = new THREE.Group();
+    var acc = K.M.clone('hiAccent');
+    var ring = K.mesh(K.G.torus(0.052, 0.006, PI * 2, 40), acc); ring.position.set(0, -0.004, dz + 0.014); ring.userData.noShadow = true; m.add(ring);
+    var sh = new THREE.Shape();
+    sh.moveTo(-0.085, 0.012); sh.lineTo(0.085, 0.012); sh.lineTo(0.085, -0.02); sh.lineTo(0.05, -0.02); sh.lineTo(0.05, -0.008); sh.lineTo(0.036, -0.008); sh.lineTo(0.036, -0.02);
+    sh.lineTo(-0.036, -0.02); sh.lineTo(-0.036, -0.008); sh.lineTo(-0.05, -0.008); sh.lineTo(-0.05, -0.02); sh.lineTo(-0.085, -0.02); sh.closePath();
+    var weld = K.mesh(K.G.extrude(sh, 0.005, 0.0008, 2), 'steelDark'); weld.position.set(0, 0, dz - 0.012); m.add(weld);
+    for (var i = -3; i <= 3; i++) { if (Math.abs(i) === 2) continue; var spot = K.mesh(K.G.cylZ(0.0035, 0.0062, 10), 'steel'); spot.position.set(i * 0.0215, 0.004, dz - 0.012); m.add(spot); }
+    var tri = K.mesh(K.G.extrude([[-0.02, 0.03], [0.02, 0.03], [0, 0]], 0.004, 0.001, 2), acc); tri.position.set(0, 0.045, dz + 0.002); tri.userData.noShadow = true; m.add(tri);
+    var arrow = K.FX.arrow([0, 0.012 - y, dz + 0.03], [0, -0.03, dz + 0.03], 0xf5a524, 0.011); m.add(arrow);
+    m.userData.ring = ring;
+    return m;
+  }
+  /** "Do not jack here" sign: red ring with a bevelled cross, faces +Z. */
+  function noJack(K) {
+    var no = new THREE.Group();
+    var ring = K.mesh(K.G.torus(0.085, 0.011, PI * 2, 40), 'hiDanger'); no.add(ring);
+    [1, -1].forEach(function (sd) { var b = K.mesh(K.G.rbox(0.2, 0.026, 0.02, 0.006), 'hiDanger'); b.rotation.z = sd * PI / 4; no.add(b); });
+    no.traverse(function (o) { o.userData.noShadow = true; });
+    return no;
+  }
+
   var CAM_SIDE = { pos: [2.1, 1.15, 4.9], target: [0.25, 0.32, 0.6], fov: 34 };
 
   function standsScene(withText) {
@@ -116,11 +173,8 @@
         if (cfg[0] < 0) ch.rotation.y = PI;
         root.add(ch); chocks.push({ obj: ch, x: d.xr + cfg[0] * off, from: cfg[0] * 0.9, delay: i * 0.6 });
       });
-      var brake = new THREE.Group();
-      var plate = K.mesh(K.G.cylZ(0.11, 0.02, 40), 'hiDanger'); brake.add(plate);
-      var pText = K.mesh(K.G.box(0.03, 0.12, 0.025), 'plasticWhite'); pText.position.set(-0.02, 0, 0.01); brake.add(pText);
-      var pBow = K.mesh(K.G.torus(0.03, 0.013, PI * 1.1, 20), 'plasticWhite'); pBow.position.set(0.0, 0.03, 0.01); pBow.rotation.z = -PI * 0.55; brake.add(pBow);
-      brake.position.set(d.xr + 0.6, d.H + 0.35, tz); root.add(brake);
+      var brake = brakeTelltale(K);
+      brake.position.set(d.xr + 1.05, d.belt + 0.34, d.W / 2 + 0.3); brake.rotation.y = -0.5; root.add(brake);
       return {
         root: root,
         update: function (t) {
@@ -146,21 +200,17 @@
 
   /* ------------------------------------------------------------ jacking points */
   R('lift.points', {
-    duration: 6, camera: { pos: [0.5, 0.2, 3.1], target: [0.2, 0.16, 0.6], fov: 42 }, shadow: 3, thumbT: 2,
+    duration: 6, camera: { pos: [0.75, 0.24, 3.9], target: [0.6, 0.2, 0.6], fov: 42 }, shadow: 3, thumbT: 2,
     build: function (ctx, K) {
       var T = K.T, root = new THREE.Group();
       var c = K.car(ctx.vehicle); root.add(c.group);
       var marks = [];
       c.jackPoints.slice(0, 2).forEach(function (p) {
-        var m = new THREE.Group();
-        var ring = K.mesh(K.G.cyl(0.05, 0.008, 32), K.M.clone('hiAccent')); m.add(ring);
-        var arrow = K.FX.arrow([0, -0.12 + p.y, 0], [0, -0.01, 0], 0xf5a524, 0.01); arrow.position.y = -p.y + 0.02;
-        m.add(arrow);
-        m.position.set(p.x, p.y - 0.006, p.z + 0.04); root.add(m); marks.push(m);
+        var m = jackMark(K, p.y, Math.min(0.12, Math.max(0.02, sideZ(c, p.x, p.y + 0.05) - p.z)));
+        m.position.copy(p); root.add(m); marks.push(m);
       });
-      var no = new THREE.Group();
-      [1, -1].forEach(function (s) { var b = K.mesh(K.G.box(0.16, 0.025, 0.025), 'hiDanger'); b.rotation.z = s * PI / 4; no.add(b); });
-      no.position.set(c.dims.front - 0.35, 0.09, 0.25); no.rotation.y = PI / 2; root.add(no);
+      var no = noJack(K);
+      no.position.set(c.dims.front - 0.3, 0.16, c.dims.W / 2 - 0.02); root.add(no);
       var hint = ctx.vehicle === 'toyota-gr-yaris' ? V('Nízký vůz: hever zasouvat z boku', 'Low car: slide the jack in from the side')
         : ctx.vehicle === 'mb-cl500-c216' ? V('Zvedací body pod krytkami v prahu', 'Jacking points under covers in the sill')
           : ctx.vehicle === 'volvo-xc60-b4' ? V('Nejdřív vypnout regulaci vzduchového podvozku!', 'First switch off air suspension level control!')
@@ -170,7 +220,7 @@
         root: root,
         update: function (t) {
           var s = 1 + 0.25 * Math.sin(t * 4);
-          marks.forEach(function (m) { m.children[0].scale.set(s, 1, s); });
+          marks.forEach(function (m) { m.userData.ring.scale.set(s, s, 1); });
           no.visible = Math.sin(t * 5) > -0.6;
         },
         labels: [
@@ -210,14 +260,27 @@
     build: function (ctx, K) {
       var T = K.T, rig = liftRig(ctx, K);
       rig.set({ lift: rig.restA / rig.maxA, standIn: 1, jackDrop: 0.012 });
-      var hand = K.P.glove(); hand.rotation.y = PI; rig.root.add(hand);
-      var d = rig.car.dims;
-      var base = new THREE.Vector3(d.xr - 0.1, d.belt - 0.15, d.W / 2 + 0.12);
+      var d = rig.car.dims, c = rig.car;
+      // mechanic standing beside the car, both palms on the body just below the window line, rocking his weight into it
+      var px = d.xr + 0.62, hy = Math.min(1.2, Math.max(0.94, d.belt - 0.07)), LEAN = 0.2;
+      var a = Math.acos(Math.max(-0.2, Math.min(0.95, (1.45 * Math.cos(LEAN) - hy) / 0.61)));
+      var arm = { raise: a + LEAN - 0.22, out: -0.03, bend: 0.22, grip: 0.04 };
+      var who = K.P.person({ armL: arm, armR: arm });
+      var ud = who.userData;
+      ud.handL.rotation.set(a, PI, 0); ud.handR.rotation.set(a, PI, 0);
+      ud.head.rotation.x = 0.1;
+      var stand = new THREE.Group(); stand.rotation.y = PI; stand.add(who); rig.root.add(stand);
+      // place him so that the palms meet the body side at full push
+      who.rotation.x = LEAN; stand.position.set(px, 0, 0); rig.root.updateMatrixWorld(true);
+      var hw = ud.handL.getWorldPosition(new THREE.Vector3());
+      var cl = c.group.worldToLocal(hw.clone());
+      var zs = c.group.localToWorld(new THREE.Vector3(cl.x, cl.y, sideZ(c, cl.x, cl.y))).z;
+      stand.position.z = zs - hw.z + 0.016;
       return {
         root: rig.root,
         update: function (t) {
           var push = Math.max(0, Math.sin(t * PI * 1.5));
-          hand.position.copy(base).add(new THREE.Vector3(0, 0, 0.12 - push * 0.08));
+          who.rotation.x = LEAN - (1 - push) * 0.07;
           rig.car.group.rotation.x = -push * 0.002;
         },
         labels: [{ text: V('✔ nehýbe se', '✔ does not move'), at: rig.spM, level: 'ok', show: [1.2, 4] }],

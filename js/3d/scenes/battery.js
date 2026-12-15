@@ -25,104 +25,218 @@
   var LEAD = null;
   function leadMat(K) { if (!LEAD) { LEAD = K.M.clone('steelDark', { color: 0x8d9094, metalness: 0.35, roughness: 0.55 }); LEAD.userData.shared = true; } return LEAD; }
 
-  /** 12 V battery. Base at y=0, length along X, width Z. Posts on the -Z edge: + at +X, − at −X.
+  /** 12 V battery. Base at y=0, length along X, width Z. Posts on the +Z (label) edge: + at +X, − at −X.
+   *  Ribbed case with hold-down ledges, stepped lid with vent caps / gas channel, tapered lead posts, strap handle,
+   *  state-of-charge eye, front label and top warning label.
    *  opts {L,H,W, type:'AGM'|'EFB'|'STD', cut:true (transparent case with plates)} -> group with userData {pos, neg, topY} */
   N.battery = function (K, o) {
     o = o || {};
     var L = o.L || 0.278, H = o.H || 0.175, W = o.W || 0.175;
     var g = new THREE.Group();
-    var caseMat = o.cut ? K.M.clone('plasticBlack', { transparent: true, opacity: 0.28, depthWrite: false }) : K.M.clone('plasticBlack', { color: 0x202326, roughness: 0.45 });
-    var box = K.mesh(K.G.rbox(L, H, W, 0.008), caseMat); box.position.y = H / 2; g.add(box);
-    var lid = K.mesh(K.G.rbox(L + 0.004, 0.02, W + 0.004, 0.006), 'plasticTex'); lid.position.y = H + 0.004; g.add(lid);
+    var caseMat = o.cut ? K.M.clone('plasticBlack', { transparent: true, opacity: 0.28, depthWrite: false }) : K.M.clone('plasticBlack', { color: 0x1d2023, roughness: 0.5 });
+    var lidMat = K.M.clone('plasticBlack', { color: 0x26292d, roughness: 0.6 });
+    var hb = H - 0.016;
+    var box = K.mesh(K.G.rbox(L, hb, W, 0.007), caseMat); box.position.y = hb / 2; g.add(box);
+    if (!o.cut) {
+      // hold-down ledges along the base + vertical stiffening ribs on the ends and the back
+      [-1, 1].forEach(function (sd) {
+        var ledge = K.mesh(K.G.rbox(L - 0.01, 0.011, 0.008, 0.003), caseMat); ledge.position.set(0, 0.0105, sd * (W / 2 + 0.002)); g.add(ledge);
+        var ledge2 = K.mesh(K.G.rbox(0.008, 0.011, W - 0.01, 0.003), caseMat); ledge2.position.set(sd * (L / 2 + 0.002), 0.0105, 0); g.add(ledge2);
+        for (var i = 0; i < 4; i++) { var r = K.mesh(K.G.rbox(0.004, hb * 0.74, 0.01, 0.0015), caseMat); r.position.set(sd * (L / 2 + 0.0012), hb * 0.52, -W / 2 + 0.03 + i * (W - 0.06) / 3); g.add(r); }
+      });
+      for (var j = 0; j < 7; j++) { var rb = K.mesh(K.G.rbox(0.01, hb * 0.74, 0.004, 0.0015), caseMat); rb.position.set(-L / 2 + 0.03 + j * (L - 0.06) / 6, hb * 0.52, -W / 2 - 0.0012); g.add(rb); }
+    }
+    var lid = K.mesh(K.G.rbox(L + 0.005, 0.02, W + 0.005, 0.005), lidMat); lid.position.y = H - 0.006; g.add(lid);
+    var seam = K.mesh(K.G.rbox(L + 0.007, 0.003, W + 0.007, 0.001), K.M.clone('plasticBlack', { color: 0x0f1113 })); seam.position.y = hb - 0.001; g.add(seam);
+    var sealed = /AGM/.test(o.type || 'AGM');
+    var chan = K.mesh(K.G.rbox(L * 0.72, 0.007, W * 0.36, 0.003), lidMat); chan.position.set(0, H + 0.0065, -W * 0.16); g.add(chan);
+    if (!sealed) {
+      for (var c = 0; c < 6; c++) {
+        var cap = K.mesh(K.G.revolve([[0, 0], [0.0115, 0], [0.0115, 0.004], [0.0095, 0.0055], [0, 0.0055]], 18), K.M.clone('plasticBlack', { color: 0x30343a }));
+        cap.position.set(-L * 0.3 + c * L * 0.12, H + 0.0098, -W * 0.16); g.add(cap);
+        var slot = K.mesh(K.G.box(0.014, 0.0012, 0.0022, 0), 'blackOxide'); slot.position.set(cap.position.x, H + 0.0153, -W * 0.16); slot.userData.noShadow = true; g.add(slot);
+      }
+    } else {
+      var strip = K.FX.canvasPanel(L * 0.62, W * 0.26, function (x, Wc, Hc) { x.fillStyle = '#c9ccd1'; x.fillRect(0, 0, Wc, Hc); x.fillStyle = '#1b1d20'; x.font = 'bold ' + Hc * 0.5 + 'px ' + FONT; x.textBaseline = 'middle'; x.fillText('AGM  ·  START-STOP', Wc * 0.05, Hc * 0.52); }, { px: 300 });
+      strip.rotation.x = -PI / 2; strip.position.set(0, H + 0.0102, -W * 0.16); g.add(strip);
+    }
+    // state-of-charge eye + warning pictograms
+    var eye = K.mesh(K.G.cyl(0.006, 0.003, 14), K.M.clone('hiOk', { emissiveIntensity: 0.35 })); eye.position.set(L * 0.02, H + 0.0045, W * 0.2); g.add(eye);
+    var eyeRing = K.mesh(K.G.torus(0.0065, 0.0012, PI * 2, 16), 'plasticGrey'); eyeRing.rotation.x = PI / 2; eyeRing.position.copy(eye.position).setY(H + 0.006); g.add(eyeRing);
+    var warn = K.FX.canvasPanel(L * 0.3, 0.02, function (x, Wc, Hc) {
+      x.fillStyle = '#f2c400'; x.fillRect(0, 0, Wc, Hc);
+      for (var i = 0; i < 6; i++) { x.strokeStyle = i % 2 ? '#c62828' : '#16314f'; x.lineWidth = Hc * 0.1; x.beginPath(); x.arc(Wc * (0.085 + i * 0.166), Hc / 2, Hc * 0.36, 0, PI * 2); x.stroke(); x.fillStyle = '#111'; x.fillRect(Wc * (0.085 + i * 0.166) - Hc * 0.06, Hc * 0.3, Hc * 0.12, Hc * 0.4); }
+    }, { px: 256 });
+    warn.rotation.x = -PI / 2; warn.position.set(-L * 0.02, H + 0.0043, W * 0.33); if (!o.cut) g.add(warn);
     if (o.cut) {
       for (var i = 0; i < 6; i++) {
         var cell = new THREE.Group();
-        for (var j = 0; j < 7; j++) {
-          var pl = K.mesh(K.G.box(0.002, H * 0.72, W * 0.82), j % 2 ? 'steelDark' : K.M.clone('rust', { color: 0x5a3a22 }));
-          pl.position.set(-L / 2 + 0.03 + i * (L - 0.04) / 6 + j * 0.005, H * 0.42, 0); cell.add(pl);
+        for (var jj = 0; jj < 7; jj++) {
+          var pl = K.mesh(K.G.box(0.002, H * 0.72, W * 0.82, 0), jj % 2 ? 'steelDark' : K.M.clone('rust', { color: 0x5a3a22 }));
+          pl.position.set(-L / 2 + 0.03 + i * (L - 0.04) / 6 + jj * 0.005, H * 0.42, 0); cell.add(pl);
         }
+        var strap = K.mesh(K.G.rbox(0.034, 0.006, 0.014, 0.002), leadMat(K)); strap.position.set(-L / 2 + 0.045 + i * (L - 0.04) / 6, H * 0.8, (i % 2 ? 1 : -1) * W * 0.3); cell.add(strap);
         g.add(cell);
+        if (i) { var wall = K.mesh(K.G.box(0.002, H * 0.8, W * 0.92, 0), K.M.clone('plasticBlack', { transparent: true, opacity: 0.35, depthWrite: false })); wall.position.set(-L / 2 + 0.024 + i * (L - 0.04) / 6, H * 0.42, 0); g.add(wall); }
       }
-      var acid = K.mesh(K.G.box(L * 0.95, H * 0.75, W * 0.9), K.M.clone('water', { color: 0xbfd9ef, opacity: 0.25 })); acid.position.y = H * 0.4; g.add(acid);
+      var acid = K.mesh(K.G.box(L * 0.95, H * 0.75, W * 0.9, 0), K.M.clone('water', { color: 0xbfd9ef, opacity: 0.25 })); acid.position.y = H * 0.4; g.add(acid);
     }
     // label panel
-    var label = K.FX.canvasPanel(L * 0.8, H * 0.55, function (x, Wc, Hc) {
+    var label = K.FX.canvasPanel(L * 0.8, H * 0.52, function (x, Wc, Hc) {
       x.fillStyle = '#16314f'; x.fillRect(0, 0, Wc, Hc);
       x.fillStyle = '#f5a524'; x.fillRect(0, Hc * 0.72, Wc, Hc * 0.28);
       x.fillStyle = '#fff'; x.font = 'bold ' + (Hc * 0.26) + 'px ' + FONT; x.fillText('12V ' + (o.ah || 70) + 'Ah', Wc * 0.06, Hc * 0.36);
       x.font = 'bold ' + (Hc * 0.2) + 'px ' + FONT; x.fillText(o.type || 'AGM', Wc * 0.06, Hc * 0.62);
       x.fillStyle = '#111'; x.font = 'bold ' + (Hc * 0.16) + 'px ' + FONT; x.fillText((o.cca || 760) + ' A (EN)', Wc * 0.06, Hc * 0.9);
+      x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = Hc * 0.012; x.strokeRect(Wc * 0.015, Hc * 0.03, Wc * 0.97, Hc * 0.94);
     }, { px: 360 });
-    label.position.set(0, H * 0.5, W / 2 + 0.0015); if (!o.cut) g.add(label);
-    var handle = K.mesh(K.G.torus(0.05, 0.005, PI, 24), 'plasticTex'); handle.position.set(0, H + 0.012, -0.04); handle.rotation.y = 0; g.add(handle);
-    var vent = K.mesh(K.G.cylX(0.004, 0.02, 10), 'plasticGrey'); vent.position.set(-L / 2 - 0.008, H - 0.01, W / 2 - 0.03); g.add(vent);
+    label.position.set(0, hb * 0.5, W / 2 + 0.0008); if (!o.cut) g.add(label);
+    // strap handle with pivots
+    var handle = K.mesh(K.G.tube([[-0.07, H + 0.004, -0.045], [-0.066, H + 0.03, -0.05], [-0.03, H + 0.05, -0.052], [0.03, H + 0.05, -0.052], [0.066, H + 0.03, -0.05], [0.07, H + 0.004, -0.045]], 0.0042, false, 40, 8), 'plasticTex'); g.add(handle);
+    [-0.07, 0.07].forEach(function (hx) { var pv = K.mesh(K.G.rbox(0.014, 0.008, 0.012, 0.003), lidMat); pv.position.set(hx, H + 0.005, -0.045); g.add(pv); });
+    var vent = K.mesh(K.G.cylX(0.004, 0.02, 10), 'plasticGrey'); vent.position.set(-L / 2 - 0.008, H - 0.012, -W / 2 + 0.03); g.add(vent);
     function post(x, plus) {
-      var p = K.mesh(K.G.lathe([[0.0105, 0], [0.0098, 0.012], [0.009, 0.022], [0, 0.022]], 20), leadMat(K));
-      p.position.set(x, H + 0.014, W / 2 - 0.035); g.add(p);
-      var mark = K.FX.canvasPanel(0.026, 0.026, function (c, w, h) { c.fillStyle = plus ? '#c62828' : '#222'; c.beginPath(); c.arc(w / 2, h / 2, w / 2, 0, PI * 2); c.fill(); c.fillStyle = '#fff'; c.font = 'bold ' + (h * 0.8) + 'px ' + FONT; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(plus ? '+' : '−', w / 2, h * 0.53); }, { px: 64, transparent: true });
-      mark.rotation.x = -PI / 2; mark.position.set(x + (plus ? -0.035 : 0.035), H + 0.0145, W / 2 - 0.035); g.add(mark);
+      var r0 = plus ? 0.0098 : 0.009;
+      var bush = K.mesh(K.G.revolve([[0, 0], [0.016, 0], [0.016, 0.003], [0.013, 0.005], [0, 0.005]], 20), leadMat(K)); bush.position.set(x, H + 0.004, W / 2 - 0.035); g.add(bush);
+      var pp = K.mesh(K.G.revolve([[0, 0], [r0, 0], [r0 * 0.9, 0.017], [r0 * 0.9 - 0.001, 0.018], [0, 0.018]], 22), leadMat(K));
+      pp.position.set(x, H + 0.009, W / 2 - 0.035); g.add(pp);
+      var mark = K.FX.canvasPanel(0.02, 0.02, function (c2, w, h) { c2.fillStyle = plus ? '#c62828' : '#222'; c2.beginPath(); c2.arc(w / 2, h / 2, w / 2, 0, PI * 2); c2.fill(); c2.fillStyle = '#fff'; c2.font = 'bold ' + (h * 0.8) + 'px ' + FONT; c2.textAlign = 'center'; c2.textBaseline = 'middle'; c2.fillText(plus ? '+' : '−', w / 2, h * 0.53); }, { px: 64, transparent: true });
+      mark.rotation.x = -PI / 2; mark.position.set(x + (plus ? -0.032 : 0.032), H + 0.0044, W / 2 - 0.035); g.add(mark);
       return new THREE.Vector3(x, H + 0.036, W / 2 - 0.035);
     }
     g.userData = { pos: post(L / 2 - 0.035, true), neg: post(-L / 2 + 0.035, false), topY: H + 0.014, L: L, W: W, H: H };
     return g;
   };
 
-  /** Terminal clamp + cable. Clamp sits on a post at origin; cable leaves towards dir (+X default). */
+  /** Terminal clamp + cable: split lead ring with pinch bolt, crimped lug, insulated cable; hinged red cover on +.
+   *  Clamp sits on a post at origin; cable leaves towards dir (+X default). */
   N.clamp = function (K, plus, dir) {
-    var g = new THREE.Group();
-    var body = K.mesh(K.G.rbox(0.032, 0.022, 0.034, 0.005), 'zinc'); body.position.y = 0.006; g.add(body);
-    var bolt = K.mesh(K.G.hex(0.006, 0.02), 'steel'); bolt.rotation.z = PI / 2; bolt.position.set(0, 0.008, 0.022); g.add(bolt);
-    if (plus) { var cap = K.mesh(K.G.rbox(0.045, 0.032, 0.05, 0.01), 'toolRed'); cap.position.y = 0.012; g.add(cap); }
-    var dx = dir || 1;
-    var cable = K.mesh(K.G.tube([[0, 0.01, 0], [dx * 0.06, 0.015, 0], [dx * 0.14, 0.0, -0.03], [dx * 0.3, -0.08, -0.08]], 0.008), plus ? K.M.clone('toolRed', { roughness: 0.6 }) : 'rubber');
+    var g = new THREE.Group(), dx = dir || 1;
+    var ringM = K.M.clone('zinc', { color: 0xb9b59c, roughness: 0.5 });
+    var ring = K.mesh(K.G.sector(0.0098, 0.0165, 0.22, PI * 2 - 0.22, 0.014, 0.0015), ringM);
+    ring.rotation.x = -PI / 2; ring.rotation.z = dx > 0 ? PI : 0; ring.position.y = 0.002; g.add(ring);
+    // pinch ears + bolt (on the side opposite to the cable)
+    [-1, 1].forEach(function (sd) { var ear = K.mesh(K.G.rbox(0.012, 0.014, 0.004, 0.001), ringM); ear.position.set(-dx * 0.021, 0.002, sd * 0.0045); g.add(ear); });
+    var bolt = K.mesh(K.G.hex(0.0052, 0.004), 'steel'); bolt.rotation.x = PI / 2; bolt.position.set(-dx * 0.022, 0.002, 0.0085); g.add(bolt);
+    var nut = K.mesh(K.G.hex(0.0052, 0.004), 'steel'); nut.rotation.x = PI / 2; nut.position.set(-dx * 0.022, 0.002, -0.0085); g.add(nut);
+    var shank = K.mesh(K.G.cylZ(0.0028, 0.024, 10), 'steelDark'); shank.position.set(-dx * 0.022, 0.002, 0); g.add(shank);
+    // lug + crimp barrel
+    var lug = K.mesh(K.G.rbox(0.03, 0.005, 0.016, 0.0015), ringM); lug.position.set(dx * 0.028, 0.004, 0); g.add(lug);
+    var barrel = K.mesh(K.G.cylX(0.0075, 0.022, 14), 'copper'); barrel.position.set(dx * 0.05, 0.009, 0); g.add(barrel);
+    var cable = K.mesh(K.G.tube([[dx * 0.058, 0.009, 0], [dx * 0.1, 0.012, 0], [dx * 0.16, 0.0, -0.03], [dx * 0.3, -0.08, -0.08]], 0.008), plus ? K.M.clone('toolRed', { roughness: 0.6 }) : 'rubber');
     g.add(cable);
+    if (plus) {
+      var cover = K.mesh(K.G.extrude(K.G.shape([[-0.03, -0.008], [0.034, -0.008], [0.04, 0.004], [0.034, 0.02], [-0.02, 0.024], [-0.032, 0.014]]), 0.046, 0.006, 4), K.M.clone('toolRed', { roughness: 0.5 }));
+      if (dx < 0) cover.rotation.y = PI;
+      cover.position.y = 0.004; g.add(cover);
+    }
     return g;
   };
 
-  /** Digital multimeter. Display faces +Z. draw state = { v: '12.6', unit: 'V', note, c } */
+  /** Crocodile clamp (charger / jump lead). The jaws grip a post / lug standing at the origin (jaws open sideways, ±Z),
+   *  handles point towards +X. userData.setOpen(k): 0 = biting a battery post, 1 = squeezed wide open.
+   *  scale ~1 = big jump-lead clamp, 0.7 = charger clamp. userData.tail = cable exit (local). */
+  N.croc = function (K, plus, scale) {
+    var g = new THREE.Group(), sc = scale || 1, inner = new THREE.Group();
+    var ins = plus ? K.M.clone('toolRed', { roughness: 0.55 }) : K.M.clone('plasticBlack', { roughness: 0.55 });
+    var arms = [];
+    [1, -1].forEach(function (sd) {
+      var arm = new THREE.Group(); arm.position.set(0.05, 0, 0);
+      var jaw = K.mesh(K.G.extrude(K.G.shape([[-0.052, sd * 0.001], [-0.05, sd * 0.012], [-0.005, sd * 0.02], [0.004, sd * 0.012], [0.004, sd * 0.004]]), 0.022, 0.001, 2), 'copper'); arm.add(jaw);
+      for (var i = 0; i < 5; i++) { var tooth = K.mesh(K.G.box(0.004, 0.003, 0.02, 0.0004), 'copper'); tooth.position.set(-0.048 + i * 0.006, sd * 0.0015, 0); tooth.rotation.z = sd * 0.6; arm.add(tooth); }
+      var grip = K.mesh(K.G.extrude(K.G.shape([[0.0, sd * 0.004], [0.002, sd * 0.02], [0.075, sd * 0.03], [0.082, sd * 0.024], [0.08, sd * 0.016]]), 0.026, 0.003, 3), ins); arm.add(grip);
+      for (var r = 0; r < 4; r++) { var rib = K.mesh(K.G.rbox(0.003, 0.004, 0.027, 0.001), ins); rib.position.set(0.03 + r * 0.012, sd * (0.027 + r * 0.0012), 0); arm.add(rib); }
+      inner.add(arm); arms.push({ arm: arm, sd: sd });
+    });
+    var pivot = K.mesh(K.G.cylZ(0.004, 0.03, 12), 'steel'); pivot.position.set(0.05, 0, 0); inner.add(pivot);
+    var spring = K.mesh(K.G.torus(0.007, 0.0015, PI * 2, 14), 'steelDark'); spring.position.set(0.056, 0, 0); spring.rotation.y = PI / 2; inner.add(spring);
+    inner.rotation.x = PI / 2; inner.position.x = -0.02; g.add(inner);
+    g.userData.setOpen = function (k) { arms.forEach(function (a) { a.arm.rotation.z = -a.sd * (0.2 + k * 0.3); }); };
+    g.userData.setOpen(0);
+    g.userData.tail = new THREE.Vector3(0.108 * sc, 0, 0);
+    g.scale.setScalar(sc);
+    return g;
+  };
+
+  /** Digital multimeter in a rubber holster: LCD, rotary selector with range ring, soft keys, three input jacks, tilt stand.
+   *  Display faces +Z. draw state = { v: '12.6', unit: 'V', c } */
   N.meter = function (K, state) {
     var g = new THREE.Group();
-    var body = K.mesh(K.G.rbox(0.085, 0.16, 0.035, 0.012), 'toolYellow'); g.add(body);
-    var face = K.mesh(K.G.rbox(0.072, 0.14, 0.004, 0.004), 'plasticBlack'); face.position.z = 0.017; g.add(face);
+    var holster = K.mesh(K.G.extrude(K.G.shape([[-0.046, 0.084], [0.046, 0.084], [0.048, 0.02], [0.044, -0.02], [0.046, -0.084], [-0.046, -0.084], [-0.044, -0.02], [-0.048, 0.02]]), 0.036, 0.008, 6), K.M.clone('toolYellow', { color: 0xf0a000, roughness: 0.65 })); g.add(holster);
+    var body = K.mesh(K.G.rbox(0.078, 0.152, 0.008, 0.004), K.M.clone('plasticGrey', { color: 0x33373d, roughness: 0.5 })); body.position.z = 0.016; g.add(body);
+    var win = K.mesh(K.G.rbox(0.068, 0.042, 0.003, 0.002), 'blackGloss'); win.position.set(0, 0.04, 0.0195); g.add(win);
     var disp = K.FX.canvasPanel(0.062, 0.036, function (x, W, H, st) {
       x.fillStyle = '#b7c9a3'; x.fillRect(0, 0, W, H);
-      x.fillStyle = st && st.c ? st.c : '#14210f'; x.font = 'bold ' + (H * 0.62) + 'px ui-monospace, Menlo, monospace'; x.textAlign = 'right'; x.textBaseline = 'middle';
-      x.fillText((st && st.v) || '0.00', W * 0.8, H * 0.52);
+      x.fillStyle = 'rgba(20,33,15,.12)'; x.font = 'bold ' + (H * 0.42) + 'px ui-monospace, Menlo, monospace'; x.textAlign = 'right'; x.textBaseline = 'middle'; x.fillText('88.88', W * 0.8, H * 0.56);
+      x.fillStyle = st && st.c ? st.c : '#14210f';
+      x.fillText((st && st.v) || '0.00', W * 0.8, H * 0.56);
       x.font = 'bold ' + (H * 0.3) + 'px ' + FONT; x.textAlign = 'left'; x.fillText((st && st.unit) || 'V', W * 0.82, H * 0.55);
+      x.font = (H * 0.16) + 'px ' + FONT; x.fillText('AUTO  DC', W * 0.05, H * 0.16);
     }, { px: 300, state: state });
-    disp.position.set(0, 0.04, 0.0195); g.add(disp);
-    var dial = K.mesh(K.G.cylZ(0.02, 0.008, 28), 'plasticTex'); dial.position.set(0, -0.012, 0.021); g.add(dial);
-    var ptr = K.mesh(K.G.box(0.004, 0.018, 0.003), 'plasticWhite'); ptr.position.set(0, -0.004, 0.026); g.add(ptr);
-    [-0.022, 0.022].forEach(function (x, i) { var j = K.mesh(K.G.cylZ(0.006, 0.006, 16), i ? 'toolRed' : 'plasticBlack'); j.position.set(x, -0.058, 0.02); g.add(j); });
+    disp.position.set(0, 0.04, 0.0213); g.add(disp);
+    [-0.024, -0.008, 0.008, 0.024].forEach(function (x, i) { var k = K.mesh(K.G.rbox(0.012, 0.006, 0.003, 0.0012), K.M.clone('plasticGrey', { color: i === 3 ? 0xf0a000 : 0x5b6068 })); k.position.set(x, 0.011, 0.0205); g.add(k); });
+    var ringP = K.FX.canvasPanel(0.062, 0.062, function (x, W, H) {
+      x.clearRect(0, 0, W, H); x.translate(W / 2, H / 2);
+      var lab = ['OFF', 'V~', 'V⎓', 'mV', 'Ω', '→|', 'A⎓', 'A~'];
+      lab.forEach(function (l, i) { var a = -PI / 2 + (i - 2) * 0.62; x.save(); x.rotate(a + PI / 2); x.fillStyle = i === 2 ? '#ffd24a' : '#e7e8ea'; x.font = 'bold ' + W * 0.085 + 'px ' + FONT; x.textAlign = 'center'; x.fillText(l, 0, -W * 0.38); x.fillRect(-W * 0.006, -W * 0.345, W * 0.012, W * 0.03); x.restore(); });
+    }, { px: 256, transparent: true });
+    ringP.position.set(0, -0.022, 0.0203); g.add(ringP);
+    var dial = K.mesh(K.G.revolve([[0, 0], [0.019, 0], [0.019, 0.006], [0.017, 0.008], [0, 0.008]], 28), 'plasticTex'); dial.rotation.x = PI / 2; dial.position.set(0, -0.022, 0.02); g.add(dial);
+    var grip = K.mesh(K.G.rbox(0.008, 0.034, 0.005, 0.002), 'plasticBlack'); grip.position.set(0, -0.022, 0.03); g.add(grip);
+    var ptr = K.mesh(K.G.box(0.002, 0.012, 0.0012, 0), 'plasticWhite'); ptr.position.set(0, -0.012, 0.0328); ptr.userData.noShadow = true; g.add(ptr);
+    [[-0.022, 'plasticBlack', 0x222222], [0, 'toolRed', 0xc8262b], [0.022, 'toolRed', 0xc8262b]].forEach(function (j, i) {
+      var socket = K.mesh(K.G.revolve([[0.0035, 0], [0.0075, 0], [0.0075, 0.005], [0.0035, 0.005]], 16), i === 0 ? 'plasticBlack' : K.M.clone('toolRed'));
+      socket.rotation.x = PI / 2; socket.position.set(j[0], -0.062, 0.0195); g.add(socket);
+      var hole = K.mesh(K.G.cylZ(0.0033, 0.002, 12), 'blackOxide'); hole.position.set(j[0], -0.062, 0.021); g.add(hole);
+    });
+    var stand = K.mesh(K.G.rbox(0.05, 0.09, 0.004, 0.002), 'plasticBlack'); stand.position.set(0, -0.03, -0.019); g.add(stand);
     g.userData.disp = disp;
     return g;
   };
-  /** Probe lead from a meter jack (world) to a tip point (world). */
+  /** Probe lead from a meter jack (world) to a tip point (world): banana plug, silicone wire, probe with finger guard. */
   N.lead = function (K, from, to, red) {
     var a = K.v3(from), b = K.v3(to);
     var mid = a.clone().lerp(b, 0.5); mid.y = Math.min(a.y, b.y) - 0.08;
-    var g = new THREE.Group();
-    g.add(K.mesh(K.G.tube([a, a.clone().lerp(mid, 0.5).add(new THREE.Vector3(0, -0.02, 0)), mid, b.clone().add(new THREE.Vector3(0, 0.07, 0))], 0.0028), red ? 'toolRed' : 'plasticBlack'));
-    var probe = K.mesh(K.G.cyl(0.0055, 0.06, 14), red ? 'toolRed' : 'plasticBlack'); probe.position.copy(b).add(new THREE.Vector3(0, 0.04, 0)); g.add(probe);
-    var tip = K.mesh(K.G.cyl(0.0012, 0.012, 8), 'chrome'); tip.position.copy(b).add(new THREE.Vector3(0, 0.005, 0)); g.add(tip);
+    var g = new THREE.Group(), col = red ? K.M.clone('toolRed', { roughness: 0.6 }) : K.M.clone('plasticBlack', { roughness: 0.6 });
+    g.add(K.mesh(K.G.tube([a, a.clone().lerp(mid, 0.5).add(new THREE.Vector3(0, -0.02, 0)), mid, b.clone().add(new THREE.Vector3(0, 0.1, 0))], 0.0024, false, 40, 8), col));
+    var plug = K.mesh(K.G.cylZ(0.0045, 0.022, 12), col); plug.position.copy(a).add(new THREE.Vector3(0, 0, 0.008)); g.add(plug);
+    var probe = K.mesh(K.G.revolve([[0, 0], [0.002, 0], [0.0032, 0.008], [0.0045, 0.012], [0.0085, 0.014], [0.0085, 0.017], [0.0048, 0.019], [0.0056, 0.05], [0.0048, 0.085], [0.003, 0.092], [0, 0.092]], 14), col);
+    probe.position.copy(b).add(new THREE.Vector3(0, 0.012, 0)); g.add(probe);
+    var tip = K.mesh(K.G.revolve([[0, 0], [0.0004, 0], [0.0011, 0.004], [0.0011, 0.014], [0, 0.014]], 8), 'chrome'); tip.position.copy(b); g.add(tip);
     return g;
   };
 
+  /** Smart charger body (finned housing, display window, mode button, LEDs). Base at y=0, front towards +Z. */
+  N.chargerBody = function (K) {
+    var g = new THREE.Group();
+    var m = K.M.clone('toolBlue', { color: 0x1d3f6e, roughness: 0.5 });
+    g.add(K.at(K.mesh(K.G.rbox(0.19, 0.056, 0.105, 0.012), m), 0, 0.03, 0));
+    for (var i = 0; i < 9; i++) { var fin = K.mesh(K.G.rbox(0.006, 0.05, 0.11, 0.002), m); fin.position.set(0.03 + i * 0.0085, 0.03, 0); g.add(fin); }
+    var deck = K.mesh(K.G.rbox(0.105, 0.004, 0.07, 0.002), 'blackGloss'); deck.position.set(-0.035, 0.0585, 0.008); deck.rotation.x = 0.0; g.add(deck);
+    var btn = K.mesh(K.G.cyl(0.008, 0.004, 18), K.M.clone('plasticGrey', { color: 0xd0d3d8 })); btn.position.set(-0.07, 0.062, -0.012); g.add(btn);
+    [0xff5a5f, 0xf5a524, 0x30a46c, 0x30a46c].forEach(function (cc, k) { var led = K.mesh(K.G.cyl(0.0022, 0.002, 8), K.M.clone('hiOk', { color: cc, emissive: cc })); led.position.set(-0.05 + k * 0.012, 0.0612, -0.012); g.add(led); });
+    [-0.012, 0.012].forEach(function (z) { var gl = K.mesh(K.G.cylX(0.006, 0.016, 12), 'rubber'); gl.position.set(-0.1, 0.028, z); g.add(gl); });
+    var mains = K.mesh(K.G.tube([[0.095, 0.028, 0], [0.14, 0.02, -0.02], [0.2, 0.006, -0.1], [0.24, 0.006, -0.25]], 0.004), 'rubber'); g.add(mains);
+    for (var f = 0; f < 2; f++) { var foot = K.mesh(K.G.rbox(0.03, 0.006, 0.1, 0.002), 'rubber'); foot.position.set(f ? 0.07 : -0.07, 0.003, 0); g.add(foot); }
+    return g;
+  };
   /** Smart charger with display; clamps go to given points (world). */
   N.charger = function (K, posPt, negPt, at) {
     var g = new THREE.Group();
-    var body = K.mesh(K.G.rbox(0.2, 0.08, 0.13, 0.02), K.M.clone('toolBlue', { color: 0x1d3f6e })); body.position.copy(K.v3(at)); body.position.y += 0.04; g.add(body);
-    var disp = K.FX.canvasPanel(0.09, 0.035, function (x, W, H, st) {
+    var body = N.chargerBody(K); body.position.copy(K.v3(at)); body.rotation.y = PI; g.add(body);
+    var disp = K.FX.canvasPanel(0.07, 0.03, function (x, W, H, st) {
       x.fillStyle = '#0b1620'; x.fillRect(0, 0, W, H); x.fillStyle = '#30a46c'; x.font = 'bold ' + (H * 0.45) + 'px ' + FONT; x.textBaseline = 'middle';
       x.fillText((st && st.t) || 'AGM 12V', W * 0.06, H * 0.35);
       x.fillStyle = '#26384a'; x.fillRect(W * 0.06, H * 0.68, W * 0.88, H * 0.16); x.fillStyle = '#30a46c'; x.fillRect(W * 0.06, H * 0.68, W * 0.88 * ((st && st.k) || 0), H * 0.16);
     }, { px: 300, state: { k: 0 } });
-    disp.position.copy(body.position).add(new THREE.Vector3(0, 0.0, 0.0655)); g.add(disp);
+    disp.rotation.x = -PI / 2; disp.position.copy(body.position).add(new THREE.Vector3(0.02, 0.0612, -0.018)); g.add(disp);
     [[posPt, true], [negPt, false]].forEach(function (pp) {
-      var a = body.position.clone().add(new THREE.Vector3(pp[1] ? 0.05 : -0.05, 0, -0.065)), b = K.v3(pp[0]);
-      var mid = a.clone().lerp(b, 0.5); mid.y = Math.max(a.y, b.y) + 0.12;
-      g.add(K.mesh(K.G.tube([a, mid, b.clone().add(new THREE.Vector3(0, 0.03, 0))], 0.0045), pp[1] ? 'toolRed' : 'plasticBlack'));
-      var jaw = K.mesh(K.G.rbox(0.018, 0.04, 0.012, 0.004), pp[1] ? 'toolRed' : 'plasticBlack'); jaw.position.copy(b).add(new THREE.Vector3(0, 0.02, 0)); g.add(jaw);
+      var a = body.position.clone().add(new THREE.Vector3(0.105, 0.028, pp[1] ? 0.012 : -0.012)), b = K.v3(pp[0]);
+      var side = pp[1] ? 1 : -1;
+      var tail = b.clone().add(new THREE.Vector3(side * 0.068, 0.017, 0));
+      var mid = a.clone().lerp(tail, 0.5); mid.y = Math.max(a.y, tail.y) + 0.04; mid.x += 0.08;
+      g.add(K.mesh(K.G.tube([a, a.clone().add(new THREE.Vector3(0.05, 0, 0)), mid, tail.clone().add(new THREE.Vector3(side * 0.05, 0.022, 0)), tail], 0.004, false, 40, 8), pp[1] ? K.M.clone('toolRed', { roughness: 0.6 }) : 'rubber'));
+      var cl = N.croc(K, pp[1], 0.7); cl.position.copy(b).add(new THREE.Vector3(0, -0.016, 0)); cl.rotation.set(0, pp[1] ? 0 : PI, 0.45); g.add(cl);
     });
     g.userData.disp = disp;
     return g;
@@ -152,11 +266,17 @@
     o = o || {};
     var root = new THREE.Group();
     root.add(S.d3.bench(K, 1.0, 0.7, 0));
-    var tray = K.mesh(K.G.rbox(0.33, 0.02, 0.23, 0.006), 'plasticTex'); tray.position.y = 0.01; root.add(tray);
+    var tray = new THREE.Group();
+    tray.add(K.at(K.mesh(K.G.rbox(0.33, 0.012, 0.23, 0.004), 'plasticTex'), 0, 0.006, 0));
+    [[0, -0.111, 0.33, 0.008], [-0.161, 0, 0.008, 0.23], [0.161, 0, 0.008, 0.23]].forEach(function (b) { tray.add(K.at(K.mesh(K.G.rbox(b[2], 0.024, b[3], 0.003), 'plasticTex'), b[0], 0.012, b[1])); });
+    [[-0.19, -0.08], [0.19, -0.08], [-0.19, 0.08], [0.19, 0.08]].forEach(function (b) { tray.add(K.at(K.mesh(K.G.rbox(0.05, 0.004, 0.04, 0.002), 'steelDark'), b[0] * 0.92, 0.002, b[1])); tray.add(K.at(K.mesh(K.G.hex(0.006, 0.005), 'zinc'), b[0] * 0.98, 0.0065, b[1])); });
+    root.add(tray);
     var bat = N.battery(K, { type: N.vtype(ctx.vehicle), cut: o.cut, ah: ctx.vehicle === 'citroen-jumper-22hdi' ? 95 : (ctx.vehicle === 'toyota-gr-yaris' ? 45 : 70) });
     bat.position.y = 0.02; root.add(bat);
-    var hold = K.mesh(K.G.box(0.22, 0.014, 0.03), 'steelDark'); root.add(hold);
-    var holdBolt = K.mesh(K.G.hex(0.008, 0.012), 'zinc'); holdBolt.position.set(0, 0.045, 0.115); root.add(holdBolt);
+    var hold = K.mesh(K.G.extrude(K.G.shape([[-0.014, -0.012], [0.02, -0.012], [0.02, -0.004], [0.002, -0.004], [-0.006, 0.01], [-0.014, 0.01]]), 0.12, 0.0015, 2), 'steelDark'); hold.rotation.y = -PI / 2; root.add(hold);
+    var holdBolt = new THREE.Group();
+    holdBolt.add(K.mesh(K.G.hex(0.0075, 0.007), 'zinc')); holdBolt.add(K.at(K.mesh(K.G.cyl(0.0095, 0.0015, 16), 'zinc'), 0, -0.004, 0)); holdBolt.add(K.at(K.mesh(K.G.cyl(0.004, 0.03, 10), 'steelDark'), 0, -0.018, 0));
+    holdBolt.position.set(0, 0.033, 0.115); root.add(holdBolt);
     var cp = N.clamp(K, true, 1), cn = N.clamp(K, false, -1);
     root.add(cp); root.add(cn);
     var bp = bat.userData.pos.clone().add(bat.position), bn = bat.userData.neg.clone().add(bat.position);
@@ -170,7 +290,7 @@
         bat.position.y = 0.02 + lift * 0.25; bat.position.z = lift * 0.05;
         cn.position.copy(bn).add(new THREE.Vector3(-(s.negOff || 0) * 0.12, -0.016 + (s.negOff || 0) * 0.06, 0)); cn.rotation.z = (s.negOff || 0) * 0.5;
         cp.position.copy(bp).add(new THREE.Vector3((s.posOff || 0) * 0.12, -0.016 + (s.posOff || 0) * 0.06, 0)); cp.rotation.z = -(s.posOff || 0) * 0.5;
-        hold.position.set(0, 0.032, 0.105 + (s.holdOff || 0) * 0.12); holdBolt.position.z = 0.115 + (s.holdOff || 0) * 0.12;
+        hold.position.set(0, 0.032, 0.107 + (s.holdOff || 0) * 0.12); holdBolt.position.set(0, 0.034 + (s.holdOff || 0) * 0.03, 0.118 + (s.holdOff || 0) * 0.12);
         hold.visible = holdBolt.visible = !(s.holdOff > 0.9);
       }
     };

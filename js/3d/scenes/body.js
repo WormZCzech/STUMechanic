@@ -244,15 +244,19 @@
         var tube = K.mesh(K.G.cylX(0.012, 1.4, 16), 'lightWhite'); tube.position.set(0, 1.5 + i * 0.1, 0.9 + i * 0.05); lights.add(tube);
       }
       s.root.add(lights);
-      var lamp = new THREE.Group();
-      var lh = K.mesh(K.G.rbox(0.28, 0.05, 0.05, 0.015), 'plasticBlack'); lamp.add(lh);
-      var lled = K.mesh(K.G.box(0.24, 0.02, 0.005), 'lightWhite'); lled.position.z = 0.026; lamp.add(lled);
+      var lamp = new THREE.Group();     // LED inspection bar with rubber end caps, handle and hook
+      var lh = K.mesh(K.G.rbox(0.3, 0.042, 0.03, 0.01), K.M.clone('alu', { color: 0x30343a, roughness: 0.4 })); lamp.add(lh);
+      var lled = K.mesh(K.G.rbox(0.27, 0.026, 0.006, 0.002), 'lightWhite'); lled.position.z = 0.0155; lamp.add(lled);
+      [-1, 1].forEach(function (sd) { var capE = K.mesh(K.G.rbox(0.03, 0.05, 0.038, 0.01), 'rubber'); capE.position.x = sd * 0.15; lamp.add(capE); });
+      var lgrip = K.mesh(K.G.cylX(0.016, 0.1, 16), 'gripRubber'); lgrip.position.x = 0.215; lamp.add(lgrip);
+      var lhook = K.mesh(K.G.torus(0.015, 0.0025, PI * 1.4, 16), 'steel'); lhook.position.set(-0.17, 0.02, 0); lamp.add(lhook);
       lamp.rotation.x = -0.4; s.root.add(lamp);
       var alu = isAlu(ctx.vehicle);
       var mag = new THREE.Group();
-      var red = K.M.clone('toolRed');
-      [-1, 1].forEach(function (sd) { var leg = K.mesh(K.G.box(0.014, 0.05, 0.016), red); leg.position.set(sd * 0.012, 0.025, 0); mag.add(leg); var tip = K.mesh(K.G.box(0.014, 0.012, 0.016), 'steel'); tip.position.set(sd * 0.012, -0.006, 0); mag.add(tip); });
-      var arc = K.mesh(K.G.torus(0.012, 0.007, PI, 16), red); arc.position.y = 0.05; mag.add(arc);
+      // horseshoe magnet: red enamelled bow, bare steel pole faces (poles at y = -0.012)
+      var bowPts = [[-0.012, 0.004, 0], [-0.012, 0.03, 0], [-0.0095, 0.042, 0], [0, 0.048, 0], [0.0095, 0.042, 0], [0.012, 0.03, 0], [0.012, 0.004, 0]];
+      var bow = K.mesh(K.G.tube(bowPts, 0.0065, false, 48, 12), K.M.clone('toolRed', { roughness: 0.3 })); bow.scale.z = 1.25; mag.add(bow);
+      [-1, 1].forEach(function (sd) { var tip = K.mesh(K.G.cyl(0.0066, 0.018, 16), K.M.clone('steel', { roughness: 0.2 })); tip.position.set(sd * 0.012, -0.004, 0); tip.scale.z = 1.25; mag.add(tip); });
       mag.scale.setScalar(2.2); s.root.add(mag);
       var target = s.p.surf(0.32, -0.12, 0.012);
       return {
@@ -261,8 +265,8 @@
           var sw = T.seg(t, 0.3, 3.5);
           lamp.position.set(-0.45 + 0.9 * sw, 1.32, 0.35);
           var inK = T.seg(t, 4.0, 5.2);
-          mag.position.copy(target).add(new THREE.Vector3(0.25 * (1 - inK), 0.05 * (1 - inK), 0.25 * (1 - inK)));
-          mag.rotation.set(-PI / 2 + 0.2, 0, 0);
+          mag.position.set(target.x + 0.25 * (1 - inK), target.y + 0.05 * (1 - inK), target.z + 0.01 + 0.25 * (1 - inK));
+          mag.rotation.set(PI / 2 - 0.2, 0, 0);
           if (alu) {
             var fall = T.seg(t, 5.6, 6.6);
             mag.position.y -= fall * 0.62; mag.position.z += fall * 0.12; mag.rotation.z = fall * 1.4;
@@ -286,38 +290,70 @@
 
   /* ------------------------------------------------------------------ ppe */
   R('body.ppe', {
-    duration: 8, camera: { pos: [0, 1.25, 1.1], target: [0, 0.92, 0], fov: 34 }, shadow: 1.2, thumbT: 2,
+    duration: 8, camera: { pos: [0.3, 1.45, 1.75], target: [0.16, 0.62, 0], fov: 36 }, shadow: 1.6, thumbT: 2,
     build: function (ctx, K) {
       var root = new THREE.Group();
-      var bench = K.mesh(K.G.rbox(1.2, 0.05, 0.6, 0.01), 'wood'); bench.position.y = 0.8; root.add(bench);
-      [-0.55, 0.55].forEach(function (x) { [-0.25, 0.25].forEach(function (z) { var l = K.mesh(K.G.box(0.04, 0.78, 0.04), 'steelDark'); l.position.set(x, 0.39, z); root.add(l); }); });
+      root.add(workbench(K, 1.25, 0.62, 0.825));
       var items = new THREE.Group(); items.position.y = 0.83; root.add(items);
-      // half-mask respirator with A2P3 cartridges
+      // half-mask respirator: TPE facepiece, twin bayonet A2P3 cartridges, exhalation valve, head harness
       var mask = new THREE.Group();
-      var face = K.mesh(K.G.sphere(0.07, 32), 'rubber'); face.scale.set(1, 0.9, 0.7); mask.add(face);
+      var tpe = K.M.clone('rubber', { color: 0x2c3138, roughness: 0.7 });
+      var face = K.mesh(K.G.latheZ([[0.0, 0.058], [0.022, 0.056], [0.046, 0.042], [0.062, 0.018], [0.068, -0.01], [0.064, -0.03], [0.058, -0.034]], 36), tpe); face.scale.set(1, 1.12, 1); mask.add(face);
+      var seal = K.mesh(K.G.torus(0.061, 0.006, PI * 2, 36), tpe); seal.scale.set(1, 1.12, 1); seal.position.z = -0.032; mask.add(seal);
+      var nose = K.mesh(K.G.rbox(0.05, 0.05, 0.03, 0.014), tpe); nose.position.set(0, 0.058, 0.012); nose.rotation.x = -0.55; mask.add(nose);
+      var cartM = K.M.clone('plasticGrey', { color: 0x7a4f28, roughness: 0.55 });
       [-1, 1].forEach(function (sd) {
-        var cart = K.mesh(K.G.cylZ(0.042, 0.035, 32), K.M.clone('plasticGrey', { color: 0x6b4a2a })); cart.position.set(sd * 0.075, -0.01, 0.025); cart.rotation.y = sd * 0.5; mask.add(cart);
-        var band = K.mesh(K.G.cylZ(0.043, 0.008, 32), 'plasticWhite'); band.position.copy(cart.position); band.rotation.copy(cart.rotation); band.position.z += 0.01; mask.add(band);
+        var c = new THREE.Group();
+        c.add(K.mesh(K.G.revolve([[0, 0], [0.018, 0], [0.018, 0.008], [0.041, 0.01], [0.044, 0.014], [0.044, 0.04], [0.041, 0.044], [0, 0.044]], 36), cartM));
+        var pre = K.mesh(K.G.revolve([[0, 0.044], [0.043, 0.044], [0.0445, 0.047], [0.0445, 0.054], [0.04, 0.057], [0, 0.057]], 36), 'plasticWhite'); c.add(pre);
+        for (var r = 1; r <= 3; r++) { var gr = K.mesh(K.G.torus(0.01 * r, 0.0014, PI * 2, 24), 'plasticGrey'); gr.rotation.x = PI / 2; gr.position.y = 0.0575; c.add(gr); }
+        var band = K.mesh(K.G.cyl(0.0446, 0.01, 36), K.M.clone('plasticWhite', { color: 0xe8e2d0 })); band.position.y = 0.03; c.add(band);
+        c.rotation.set(PI / 2, 0, -sd * 0.62); c.position.set(sd * 0.05, -0.012, 0.02);
+        mask.add(c);
       });
-      var valve = K.mesh(K.G.cylZ(0.022, 0.02, 24), 'plasticBlack'); valve.position.set(0, -0.04, 0.05); mask.add(valve);
-      var strap = K.mesh(K.G.torus(0.09, 0.006, PI, 24), 'fabric'); strap.position.set(0, 0.03, -0.05); strap.rotation.x = PI / 2; mask.add(strap);
-      mask.position.set(-0.32, 0.07, 0); items.add(mask);
-      // goggles
+      var valve = K.mesh(K.G.latheZ([[0, 0.012], [0.018, 0.012], [0.024, 0.004], [0.025, -0.004], [0, -0.004]], 24), 'plasticBlack'); valve.position.set(0, -0.012, 0.058); mask.add(valve);
+      for (var vg = -1; vg <= 1; vg++) { var slot = K.mesh(K.G.box(0.026, 0.003, 0.002), 'plasticGrey'); slot.position.set(0, -0.012 + vg * 0.008, 0.0705); mask.add(slot); }
+      var strapM = K.M.clone('fabric', { color: 0x3a3d42 });
+      [0.03, -0.035].forEach(function (yy, si) {
+        var st = K.mesh(K.G.tube([[-0.064, yy, -0.01], [-0.085, yy + 0.01, -0.07], [-0.05, yy + 0.02 - si * 0.03, -0.13], [0.05, yy + 0.02 - si * 0.03, -0.13], [0.085, yy + 0.01, -0.07], [0.064, yy, -0.01]], 0.0045, false, 60, 6), strapM); st.scale.y = 1; mask.add(st);
+      });
+      var cradle = K.mesh(K.G.rbox(0.11, 0.05, 0.006, 0.003), tpe); cradle.position.set(0, 0.03, -0.132); mask.add(cradle);
+      mask.position.set(-0.34, 0.075, 0.02); mask.rotation.x = -0.25; items.add(mask);
+      // sealed safety goggles: soft frame, one-piece lens, indirect vents, elastic strap with buckles
       var gog = new THREE.Group();
-      var frame = K.mesh(K.G.rbox(0.18, 0.07, 0.05, 0.02), 'plasticBlack'); gog.add(frame);
-      var lens = K.mesh(K.G.rbox(0.17, 0.06, 0.052, 0.018), 'lens'); lens.position.z = 0.004; gog.add(lens);
-      var band2 = K.mesh(K.G.torus(0.09, 0.008, PI, 24), 'fabric'); band2.rotation.x = PI / 2; band2.position.z = -0.03; gog.add(band2);
-      gog.position.set(0, 0.04, 0.02); items.add(gog);
-      // nitrile gloves
-      var glove = K.P.glove(K.M.clone('toolBlue', { color: 0x3b7bd8, roughness: 0.7 })); glove.rotation.set(-PI / 2, 0, 0.3); glove.position.set(0.28, 0.02, 0.02); items.add(glove);
-      var glove2 = K.P.glove(K.M.clone('toolBlue', { color: 0x3b7bd8, roughness: 0.7 })); glove2.rotation.set(-PI / 2, 0, -0.2); glove2.position.set(0.38, 0.03, -0.06); items.add(glove2);
-      // extinguisher
+      var fr = K.M.clone('plasticGrey', { color: 0x4d5560, transparent: true, opacity: 0.92, roughness: 0.5 });
+      var frame = K.mesh(K.G.rbox(0.172, 0.076, 0.05, 0.024), fr); gog.add(frame);
+      var lens = K.mesh(K.G.rbox(0.158, 0.062, 0.012, 0.005), 'lens'); lens.position.z = 0.022; gog.add(lens);
+      var bridge = K.mesh(K.G.rbox(0.03, 0.03, 0.052, 0.012), fr); bridge.position.set(0, -0.03, 0); gog.add(bridge);
+      [-1, 1].forEach(function (sd) {
+        [0.02, -0.005].forEach(function (yy) { var vent = K.mesh(K.G.cyl(0.006, 0.006, 12), 'plasticBlack'); vent.position.set(sd * 0.05, 0.039, yy - 0.005); gog.add(vent); });
+        var buckle = K.mesh(K.G.rbox(0.012, 0.03, 0.02, 0.004), 'plasticBlack'); buckle.position.set(sd * 0.09, 0, -0.01); gog.add(buckle);
+      });
+      var band2 = K.mesh(K.G.tube([[-0.09, 0, -0.012], [-0.1, 0, -0.07], [-0.055, 0, -0.125], [0.055, 0, -0.125], [0.1, 0, -0.07], [0.09, 0, -0.012]], 0.004, false, 60, 6), K.M.clone('fabric', { color: 0x20242a })); band2.scale.y = 5; gog.add(band2);
+      gog.position.set(0, 0.04, 0.04); gog.rotation.x = -0.12; items.add(gog);
+      // nitrile gloves, lying flat (plus the dispenser box behind them)
+      var nit = K.M.clone('nitrile', { color: 0x3b7bd8, roughness: 0.5 });
+      var glove = K.P.glove(nit, { curl: 0.06 }); glove.rotation.set(-PI / 2, 0, 0.3); glove.position.set(0.3, 0.017, 0.06); items.add(glove);
+      var glove2 = K.P.glove(nit, { curl: 0.1 }); glove2.rotation.set(-PI / 2, 0, -0.25); glove2.position.set(0.42, 0.019, 0.0); glove2.scale.x = -1; items.add(glove2);
+      var gbox = K.mesh(K.G.box(0.24, 0.07, 0.125, 0.002), K.M.clone('paper', { color: 0x2a5fb0 })); gbox.position.set(0.36, 0.035, -0.19); items.add(gbox);
+      var gslot = K.mesh(K.G.rbox(0.12, 0.002, 0.05, 0.001), nit); gslot.position.set(0.36, 0.0705, -0.19); items.add(gslot);
+      // 6 kg powder extinguisher: cylinder with skirt, valve with levers, gauge, hose and nozzle, label
       var ext = new THREE.Group();
-      var cyl = K.mesh(K.G.cyl(0.06, 0.38, 32), 'toolRed'); cyl.position.y = 0.19; ext.add(cyl);
-      var top = K.mesh(K.G.sphere(0.06, 24), 'toolRed'); top.position.y = 0.38; top.scale.y = 0.6; ext.add(top);
-      var valveE = K.mesh(K.G.rbox(0.06, 0.05, 0.03, 0.008), 'plasticBlack'); valveE.position.y = 0.43; ext.add(valveE);
-      var hose = K.mesh(K.G.tube([[0.02, 0.42, 0], [0.07, 0.35, 0.02], [0.07, 0.2, 0.03]], 0.008), 'rubber'); ext.add(hose);
-      ext.position.set(0.7, 0, 0.1); root.add(ext);
+      var redE = K.M.clone('toolRed', { color: 0xc8161c, roughness: 0.28, metalness: 0.2 });
+      ext.add(K.mesh(K.G.revolve([[0, 0.012], [0.07, 0.012], [0.075, 0.02], [0.075, 0.4], [0.066, 0.44], [0.04, 0.468], [0.024, 0.474], [0.024, 0.49], [0, 0.49]], 40, true), redE));
+      var skirt = K.mesh(K.G.revolve([[0, 0], [0.077, 0], [0.078, 0.03], [0.075, 0.034]], 40), 'plasticBlack'); ext.add(skirt);
+      var lab = K.mesh(K.G.cyl(0.0756, 0.15, 40), K.M.clone('plasticWhite', { roughness: 0.4 })); lab.position.y = 0.25; ext.add(lab);
+      [0.3, 0.2].forEach(function (yy, bi) { var stripe = K.mesh(K.G.cyl(0.0759, bi ? 0.03 : 0.018, 40), bi ? redE : 'plasticBlack'); stripe.position.y = yy; ext.add(stripe); });
+      var vb = K.mesh(K.G.cyl(0.02, 0.05, 20), 'brass'); vb.position.y = 0.515; ext.add(vb);
+      var lev1 = K.mesh(K.G.rbox(0.13, 0.012, 0.03, 0.005), 'plasticBlack'); lev1.position.set(-0.045, 0.535, 0); ext.add(lev1);
+      var lev2 = K.mesh(K.G.rbox(0.14, 0.012, 0.03, 0.005), redE); lev2.position.set(-0.05, 0.575, 0); lev2.rotation.z = -0.22; ext.add(lev2);
+      var pin = K.mesh(K.G.torus(0.014, 0.002, PI * 2, 16), 'steel'); pin.position.set(0.01, 0.55, 0.03); ext.add(pin);
+      var gaugeE = K.mesh(K.G.cylZ(0.017, 0.012, 20), 'brass'); gaugeE.position.set(0, 0.51, 0.026); ext.add(gaugeE);
+      var gfE = K.mesh(K.G.cylZ(0.0145, 0.002, 20), K.M.clone('plasticWhite', { color: 0x58b05a })); gfE.position.set(0, 0.51, 0.033); ext.add(gfE);
+      var hose = K.mesh(K.G.tube([[0.02, 0.51, 0], [0.07, 0.5, 0.0], [0.092, 0.42, 0.0], [0.092, 0.2, 0.0]], 0.009, false, 40, 10), 'rubber'); ext.add(hose);
+      var nozz = K.mesh(K.G.revolve([[0, 0], [0.012, 0], [0.01, 0.07], [0, 0.07]], 16), 'plasticBlack'); nozz.position.set(0.092, 0.13, 0); ext.add(nozz);
+      var clip = K.mesh(K.G.rbox(0.03, 0.02, 0.03, 0.005), 'plasticBlack'); clip.position.set(0.084, 0.25, 0); ext.add(clip);
+      ext.position.set(0.74, 0, 0.16); root.add(ext);
       return {
         root: root,
         update: function (t) {
@@ -329,7 +365,7 @@
           { text: V('Polomaska A2P3', 'A2P3 half mask'), at: function () { return mask.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.1, 0)); }, show: [0.4, 8] },
           { text: V('Uzavřené brýle', 'Sealed goggles'), at: function () { return gog.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.08, 0)); }, show: [1.4, 8] },
           { text: V('Nitrilové rukavice', 'Nitrile gloves'), at: function () { return glove.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.03, 0.1, 0)); }, show: [2.4, 8] },
-          { text: V('Hasicí přístroj', 'Fire extinguisher'), at: [0.7, 0.55, 0.1], show: [3.4, 8] }
+          { text: V('Hasicí přístroj', 'Fire extinguisher'), at: [0.74, 0.66, 0.16], show: [3.4, 8] }
         ],
         captions: [
           { text: V('2K laky = isokyanáty → bez masky nestříkat!', '2K paints = isocyanates → never spray without a mask!'), level: 'danger' },
@@ -345,11 +381,22 @@
     duration: 7, camera: CAM, shadow: 1.5, thumbT: 2,
     build: function (ctx, K) {
       var T = K.T, s = sceneOn(ctx, K, { dent: 1 });
-      var cloth = K.mesh(K.G.rbox(0.13, 0.11, 0.012, 0.004), K.M.clone('plasticWhite', { roughness: 1 })); s.root.add(cloth);
+      // folded microfibre cloth
+      var cloth = new THREE.Group(), clM = K.M.clone('fabric', { color: 0xe6d23a, roughness: 1 });
+      var cl1 = K.mesh(K.G.rbox(0.13, 0.11, 0.008, 0.004), clM); cloth.add(cl1);
+      var cl2 = K.mesh(K.G.rbox(0.125, 0.06, 0.008, 0.004), clM); cl2.position.set(0.002, -0.024, 0.007); cl2.rotation.z = 0.05; cloth.add(cl2);
+      s.root.add(cloth);
+      // trigger spray bottle with silicone remover
       var bottle = new THREE.Group();
-      var bb = K.mesh(K.G.cyl(0.035, 0.18, 24), K.M.clone('plasticWhite', { color: 0xdfe8f2 })); bottle.add(bb);
-      var trig = K.mesh(K.G.rbox(0.04, 0.05, 0.08, 0.01), 'toolRed'); trig.position.set(0, 0.11, 0.02); bottle.add(trig);
-      bottle.position.set(0.25, 1.15, 0.32); bottle.rotation.x = -0.6; s.root.add(bottle);
+      var bb = K.mesh(K.G.lathe([[0, -0.09], [0.036, -0.09], [0.04, -0.082], [0.04, 0.03], [0.034, 0.06], [0.016, 0.085], [0.014, 0.1], [0, 0.1]], 28), K.M.clone('plasticWhite', { color: 0xe9eef4, transparent: true, opacity: 0.8, roughness: 0.3 })); bottle.add(bb);
+      var liq = K.mesh(K.G.lathe([[0, -0.086], [0.036, -0.084], [0.036, 0.0], [0, 0.0]], 24), K.M.clone('water', { color: 0x9fd0ee, opacity: 0.7 })); bottle.add(liq);
+      var lbl = K.mesh(K.G.cyl(0.0405, 0.07, 28), K.M.clone('plasticWhite', { color: 0x1d5fae })); lbl.position.y = -0.03; bottle.add(lbl);
+      var collar = K.mesh(K.G.cyl(0.017, 0.016, 20), 'toolRed'); collar.position.y = 0.106; bottle.add(collar);
+      var hd = K.G.extrude([[-0.02, 0], [0.05, 0.004], [0.058, 0.02], [0.05, 0.034], [-0.012, 0.036], [-0.024, 0.02]], 0.028, 0.005); hd.rotateY(-PI / 2);
+      var head = K.mesh(hd, 'toolRed'); head.position.y = 0.112; bottle.add(head);
+      var nozzle = K.mesh(K.G.cylZ(0.007, 0.012, 12), 'plasticWhite'); nozzle.position.set(0, 0.132, -0.062); bottle.add(nozzle);
+      var trg = K.mesh(K.G.rbox(0.014, 0.05, 0.008, 0.003), 'plasticWhite'); trg.position.set(0, 0.092, -0.032); trg.rotation.x = 0.35; bottle.add(trg);
+      bottle.position.set(0.25, 1.1, 0.36); bottle.rotation.set(0.1, 0.6, 0); s.root.add(bottle);
       var spray = mist(K, 0xeaf3ff); spray.group.position.set(0.25, 1.2, 0.26); spray.group.rotation.set(0, -0.6, 0); s.root.add(spray.group);
       var wet = s.p.patch(0.2, function () { return 0.0008; }, K.M.clone('water', { opacity: 0.0 }));
       return {
@@ -422,8 +469,8 @@
     build: function (ctx, K) {
       var T = K.T, s = sceneOn(ctx, K, { dent: 1, depth: 0.02 });
       var p = s.p;
-      var dolly = K.mesh(K.G.rbox(0.07, 0.05, 0.04, 0.012), 'steel'); s.root.add(dolly);
-      var ham = new THREE.Group(); var hh = K.P.hammer(); hh.rotation.z = PI / 2; ham.add(hh); s.root.add(ham);
+      var dolly = dollyBlock(K); s.root.add(dolly);
+      var ham = new THREE.Group(); var hh = bodyHammer(K); ham.add(hh); s.root.add(ham);
       var hitsAt = [1.0, 1.8, 2.6, 3.4, 4.2, 5.0, 5.8];
       return {
         root: s.root,
@@ -435,12 +482,12 @@
           dolly.position.set(c.x, c.y, c.z - 0.03);
           var ang = 0.2 + (1 - bounce) * 0.5;
           var hx = c.x + Math.sin(t * 7) * 0.03 * (t < 6 ? 1 : 0);
-          ham.position.set(hx + 0.17, c.y, c.z + 0.01 + (1 - bounce) * 0.06);
-          ham.rotation.y = ang;
+          ham.position.set(hx, c.y, c.z + 0.002 + (1 - bounce) * 0.07);
+          ham.rotation.y = -(ang - 0.2) * 0.5;
           ham.visible = t < 6.5;
         },
         labels: [
-          { text: V('Kladivo', 'Hammer'), at: function () { return ham.position.clone().add(new THREE.Vector3(0.12, 0.06, 0.05)); }, show: [0.3, 6.5] },
+          { text: V('Kladivo', 'Hammer'), at: function () { return ham.position.clone().add(new THREE.Vector3(0.14, 0.05, 0.06)); }, show: [0.3, 6.5] },
           { text: V('Kovadlinka zespodu', 'Dolly from behind'), at: function () { return dolly.position.clone().add(new THREE.Vector3(0, -0.06, -0.02)); }, show: [0.3, 9] }
         ],
         captions: [
@@ -511,7 +558,7 @@
         (o.under || []).forEach(function (u) { p.patch(u.r, function (d) { return u.off * (u.mound ? (1 - d * d) : 1); }, typeof u.mat === 'function' ? u.mat(ctx, K) : K.M.clone(u.mat)); });
         var layer = p.patch(o.r || 0.16, function (d) { return o.off + (o.mound || 0) * (1 - d * d); }, o.mat(ctx, K));
         var set = faded(K, layer, 0);
-        var gun = sprayGun(K, o.cup && o.cup(ctx, K)); s.root.add(gun);
+        var gun = sprayGun(K, o.cup && o.cup(ctx, K), o.mist(ctx, K)); s.root.add(gun);
         var m = mist(K, o.mist(ctx, K)); s.root.add(m.group);
         var passes = 5;
         return {
@@ -582,17 +629,32 @@
     duration: 8, camera: { pos: [0.25, 1.25, 0.55], target: [0, 0.86, 0], fov: 36 }, shadow: 1, thumbT: 3,
     build: function (ctx, K) {
       var T = K.T, root = new THREE.Group();
-      var bench = K.mesh(K.G.rbox(1.0, 0.05, 0.6, 0.01), 'wood'); bench.position.y = 0.8; root.add(bench);
-      var board = K.mesh(K.G.rbox(0.3, 0.008, 0.24, 0.004), 'plasticWhite'); board.position.y = 0.829; root.add(board);
+      root.add(workbench(K, 1.05, 0.62, 0.825));
+      // mixing board with thumb hole
+      var bs = K.G.shape([[-0.15, -0.12], [0.15, -0.12], [0.15, 0.12], [-0.15, 0.12]], [(function () { var h = []; for (var a = 0; a < 20; a++) h.push([-0.115 + Math.cos(-a / 20 * PI * 2) * 0.016, -0.085 + Math.sin(-a / 20 * PI * 2) * 0.012]); return h; })()]);
+      var bgm = K.G.extrude(bs, 0.006, 0.0015); bgm.rotateX(-PI / 2);
+      var board = K.mesh(bgm, 'plasticWhite'); board.position.y = 0.828; root.add(board);
       var fillMat = K.M.clone('filler');
-      var heap = K.mesh(K.G.sphere(0.04, 32), fillMat); heap.scale.set(1, 0.35, 0.8); heap.position.set(-0.02, 0.835, 0); root.add(heap);
-      var hard = K.mesh(K.G.cylX(0.004, 0.08, 12), K.M.clone('toolRed', { color: 0xd02a2a })); hard.position.set(-0.02, 0.85, 0.0); root.add(hard);
+      var heap = K.mesh(K.G.lathe([[0, 1], [0.35, 0.96], [0.68, 0.78], [0.9, 0.46], [1, 0.12], [1.0, 0]], 32), fillMat); heap.geometry.scale(0.04, 0.04, 0.04);
+      heap.scale.set(1, 0.35, 0.8); heap.position.set(-0.02, 0.831, 0); root.add(heap);
+      var hard = K.mesh(K.G.cylX(0.0035, 0.08, 12), K.M.clone('toolRed', { color: 0xd02a2a, roughness: 0.3 })); hard.position.set(-0.02, 0.8465, 0.0); root.add(hard);
       var spr = spreader(K); spr.rotation.set(-0.35, 0.4, 0); root.add(spr);
+      // open filler tin with lid, label and remaining filler
       var can = new THREE.Group();
-      var cb = K.mesh(K.G.cyl(0.07, 0.11, 32), 'steel'); cb.position.y = 0.055; can.add(cb);
-      var lab = K.mesh(K.G.cyl(0.0705, 0.07, 32), 'toolYellow'); lab.position.y = 0.055; can.add(lab);
-      can.position.set(0.3, 0.825, -0.1); root.add(can);
-      var tube = K.mesh(K.G.lathe([[0.012, 0], [0.016, 0.01], [0.016, 0.08], [0.003, 0.11]], 20), 'toolRed'); tube.rotation.z = PI / 2; tube.position.set(0.25, 0.842, 0.12); root.add(tube);
+      can.add(K.mesh(K.G.revolve([[0, 0], [0.068, 0], [0.07, 0.003], [0.07, 0.011], [0.0675, 0.013], [0.0675, 0.099], [0.07, 0.101], [0.07, 0.112], [0.0665, 0.112], [0.0665, 0.004], [0, 0.004]], 40), K.M.clone('steel', { roughness: 0.25, side: THREE.DoubleSide })));
+      var bead = K.mesh(K.G.torus(0.0695, 0.0025, PI * 2, 40), 'steel'); bead.rotation.x = PI / 2; bead.position.y = 0.112; can.add(bead);
+      var inside = K.mesh(K.G.cyl(0.066, 0.002, 40), 'filler'); inside.position.y = 0.075; can.add(inside);
+      var lab = K.mesh(K.G.cyl(0.0698, 0.084, 40), K.M.clone('toolYellow', { color: 0xe2b21a, roughness: 0.45 })); lab.position.y = 0.056; can.add(lab);
+      var lab2 = K.mesh(K.G.cyl(0.0716, 0.022, 40), K.M.clone('plasticBlack', { color: 0x1b2f5c })); lab2.position.y = 0.07; can.add(lab2);
+      can.position.set(0.2, 0.825, -0.15); root.add(can);
+      var lid = K.mesh(K.G.revolve([[0, 0.004], [0.06, 0.004], [0.064, 0.0], [0.072, 0.0], [0.072, 0.008], [0.064, 0.008], [0, 0.009]], 40), K.M.clone('steel', { roughness: 0.25 })); lid.position.set(0.285, 0.825, 0.0); root.add(lid);
+      // hardener tube: body, shoulder, cap, crimped tail
+      var tube = new THREE.Group(), tubeM = K.M.clone('toolRed', { color: 0xc8202a, roughness: 0.35 });
+      tube.add(K.mesh(K.G.lathe([[0.0125, 0], [0.0125, 0.07], [0.006, 0.08], [0.005, 0.088]], 20), tubeM));
+      var tcap = K.mesh(K.G.revolve([[0, 0.086], [0.007, 0.086], [0.006, 0.104], [0, 0.104]], 12), 'plasticWhite'); tube.add(tcap);
+      var tail = K.mesh(K.G.extrude([[-0.0125, 0], [0.0125, 0], [0.014, -0.022], [-0.014, -0.022]], 0.002, 0.0006), tubeM); tube.add(tail);
+      var taper = K.mesh(K.G.lathe([[0.0125, 0.001], [0.0125, 0.0], [0.013, -0.02]], 20), tubeM); taper.scale.z = 0.25; tube.add(taper);
+      tube.rotation.set(PI / 2, 0, PI / 2 + 0.3); tube.position.set(0.19, 0.838, 0.15); root.add(tube);
       var white = new THREE.Color(0xd8cdb0), pink = new THREE.Color(0xd99a8f);
       return {
         root: root,
@@ -600,9 +662,9 @@
           hard.visible = t > 0.8 && t < 2.6; hard.scale.x = T.seg(t, 0.8, 1.6);
           var k = T.seg(t, 2.4, 6.2);
           fillMat.color.copy(white).lerp(pink, Math.min(1, k * 1.1) * 0.6);
-          heap.scale.set(1 + k * 0.5, 0.35 - k * 0.12, 0.8 + k * 0.3);
+          heap.scale.set(1 + k * 0.5, 0.42 - k * 0.14, 0.8 + k * 0.3);
           var a = t * 3;
-          spr.position.set(0.07 + Math.sin(a) * 0.05 * (t > 2.4 && t < 6.4 ? 1 : 0), 0.87, 0.07 + Math.cos(a) * 0.015);
+          spr.position.set(0.07 + Math.sin(a) * 0.05 * (t > 2.4 && t < 6.4 ? 1 : 0), 0.872, 0.075 + Math.cos(a) * 0.015);
         },
         labels: [
           { text: V('Tmel', 'Filler'), at: [-0.02, 0.88, 0], show: [0, 2.4] },
@@ -710,12 +772,21 @@
       var lights = new THREE.Group();
       for (var i = 0; i < 3; i++) { var tube = K.mesh(K.G.cylX(0.012, 1.4, 16), 'lightWhite'); tube.position.set(0, 1.55 + i * 0.1, 0.9); lights.add(tube); }
       s.root.add(lights);
+      // rotary polisher: foam pad + backing plate, angle gear head, motor body along +X, side handle, cable
       var pol = new THREE.Group();
-      var pad = K.mesh(K.G.cylZ(0.075, 0.03, 40), K.M.clone('toolRed', { color: 0xf08a24, roughness: 1 })); pad.position.z = 0.015; pol.add(pad);
-      var plate = K.mesh(K.G.cylZ(0.06, 0.012, 32), 'plasticBlack'); plate.position.z = 0.036; pol.add(plate);
-      var body = K.mesh(K.G.cylX(0.04, 0.26, 32), 'toolYellow'); body.position.set(0.1, 0, 0.08); pol.add(body);
-      var head = K.mesh(K.G.rbox(0.07, 0.08, 0.08, 0.02), 'aluCast'); head.position.set(0, 0, 0.07); pol.add(head);
-      var side = K.mesh(K.G.cylY ? K.G.cyl(0.015, 0.12, 16) : K.G.cyl(0.015, 0.12, 16), 'gripRubber'); side.position.set(0, 0.09, 0.08); pol.add(side);
+      var pad = new THREE.Group();
+      pad.add(K.mesh(K.G.latheZ([[0, 0], [0.066, 0], [0.078, 0.01], [0.078, 0.022], [0.07, 0.03], [0, 0.03]], 40), K.M.clone('fabric', { color: 0xf08a24, roughness: 1 })));
+      var pmark = K.mesh(K.G.box(0.03, 0.008, 0.002), 'plasticBlack'); pmark.position.set(0.045, 0, 0.0305); pad.add(pmark);
+      pol.add(pad);
+      var plate = K.mesh(K.G.latheZ([[0, 0.03], [0.062, 0.03], [0.062, 0.036], [0.03, 0.044], [0.012, 0.05], [0, 0.05]], 32), 'plasticBlack'); pol.add(plate);
+      var gear = K.mesh(K.G.rbox(0.07, 0.07, 0.062, 0.02), 'aluCast'); gear.position.set(0.005, 0, 0.082); pol.add(gear);
+      var bodyM = K.M.clone('toolBlue', { color: 0x1f63b5, roughness: 0.4 });
+      var mb = K.G.revolve([[0, 0.035], [0.036, 0.04], [0.04, 0.06], [0.04, 0.17], [0.03, 0.2], [0.026, 0.3], [0.03, 0.33], [0, 0.335]], 32, true); mb.rotateZ(-PI / 2);
+      var body = K.mesh(mb, bodyM); body.position.set(0, 0, 0.085); pol.add(body);
+      for (var vi = 0; vi < 5; vi++) { var vs = K.mesh(K.G.box(0.004, 0.03, 0.002), 'plasticBlack'); vs.position.set(0.09 + vi * 0.012, 0, 0.1255); pol.add(vs); }
+      var trig = K.mesh(K.G.rbox(0.06, 0.016, 0.012, 0.004), 'plasticBlack'); trig.position.set(0.26, 0, 0.058); pol.add(trig);
+      var side = K.mesh(K.G.lathe([[0.007, 0], [0.007, 0.03], [0.016, 0.04], [0.018, 0.11], [0.014, 0.125], [0, 0.127]], 20), 'gripRubber'); side.position.set(0.005, 0.032, 0.085); pol.add(side);
+      var cord = K.mesh(K.G.tube([[0.335, 0, 0.085], [0.42, -0.04, 0.1], [0.5, -0.2, 0.16], [0.56, -0.5, 0.25]], 0.006, false, 50, 8), 'rubber'); pol.add(cord);
       s.root.add(pol);
       return {
         root: s.root,
@@ -761,7 +832,7 @@
         objs.push({ m: m, y: y, h: d.h, i: i });
         y += d.h;
       });
-      var stand = K.mesh(K.G.rbox(0.4, 0.88, 0.22, 0.01), 'plasticTex'); stand.position.y = 0.44; root.add(stand);
+      root.add(workbench(K, 0.62, 0.34, 0.899));
       return {
         root: root,
         update: function (t) {

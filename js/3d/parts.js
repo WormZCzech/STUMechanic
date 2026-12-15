@@ -1327,67 +1327,154 @@
     return g;
   };
 
-  /** Inline engine (transverse look): block, head, cam cover, oil pan, filler cap, dipstick, filter housing.
-   *  Crank axis along X, front of engine (pulleys) at -X. Bottom of sump at y=0.
-   *  opts {cyl: 3|4, diesel, filter: 'cartridge'|'spin'}; returns group with userData parts. */
+  /** Grooved poly-V / belt pulley, axis X, centred. */
+  function pulley(r, w, grooves, mat) {
+    var pts = [[0, -w / 2], [r * 0.45, -w / 2], [r * 0.5, -w / 2 + 0.002], [r - 0.004, -w / 2 + 0.002], [r, -w / 2], [r + 0.002, -w / 2 + 0.0015]];
+    var n = grooves || 6, gw = (w - 0.006) / n;
+    for (var i = 0; i < n; i++) { var y0 = -w / 2 + 0.003 + i * gw; pts.push([r - 0.0005, y0], [r - 0.003, y0 + gw / 2], [r - 0.0005, y0 + gw]); }
+    pts.push([r + 0.002, w / 2 - 0.0015], [r, w / 2], [r - 0.004, w / 2 - 0.002], [r * 0.5, w / 2 - 0.002], [r * 0.45, w / 2], [0, w / 2]);
+    var g = G.revolve(pts, 40); g.rotateZ(-PI / 2);
+    return mesh(g, mat || 'steelDark');
+  }
+  K.P.pulley = pulley;
+
+  /** Inline engine (transverse layout): cast block with ribs and freeze plugs, flanged sump, head, ribbed valve cover
+   *  with coils and loom, intake plenum + runners + throttle body, exhaust manifold with heat shield, accessory drive
+   *  (crank pulley, alternator, A/C compressor, tensioner, poly-V belt), starter, bellhousing flange and flywheel.
+   *  Crank axis along X, front of engine (pulleys) at -X. Bottom of sump at y = 0.
+   *  opts {cyl: 3|4, diesel, filter: 'cartridge'|'spin'}; userData { len, cap, dipstick, filter (.userData.cap), drainPlug, sumpTopY, sump }. */
   P.engine = function (o) {
     o = o || {};
-    var n = o.cyl || 4, len = 0.12 * n + 0.14;
+    var n = o.cyl || 4, len = 0.12 * n + 0.14, hl = len / 2;
     var g = new THREE.Group(); g.name = 'engine';
-    var sump = mesh(G.extrude([[-len / 2, 0.02], [len / 2 - 0.05, 0.02], [len / 2, 0.08], [len / 2, 0.17], [-len / 2, 0.17]], 0.26, 0.012), 'aluCast');
-    sump.rotation.y = 0; g.add(sump);
-    var block = mesh(G.rbox(len, 0.3, 0.32, 0.02), 'castIron'); block.position.y = 0.32; g.add(block);
-    var head = mesh(G.rbox(len - 0.02, 0.12, 0.3, 0.015), 'aluCast'); head.position.y = 0.53; g.add(head);
-    var cover = mesh(G.extrude([[-len / 2 + 0.02, 0], [len / 2 - 0.02, 0], [len / 2 - 0.04, 0.06], [-len / 2 + 0.04, 0.06]], 0.24, 0.015), 'plasticBlack');
-    cover.position.y = 0.59; g.add(cover);
-    for (var i = 0; i < n; i++) {
-      var coil = mesh(G.rbox(0.045, 0.05, 0.07, 0.01), 'plasticTex'); coil.position.set(-len / 2 + 0.13 + i * 0.12, 0.665, 0); g.add(coil);
+    function add(m, x, y, z) { m.position.set(x || 0, y || 0, z || 0); g.add(m); return m; }
+    var boltGeo = G.hex(0.0065, 0.006), boltMat = M.zinc;
+    function boltAt(x, y, z, ax) { var b = new THREE.Mesh(boltGeo, boltMat); b.position.set(x, y, z); if (ax === 'x') b.rotation.z = PI / 2; else if (ax === 'z') b.rotation.x = PI / 2; g.add(b); return b; }
+
+    // ---- sump (cast aluminium) with flange, bolts and cooling ribs
+    var sump = mesh(G.extrude([[-hl, 0.02], [hl - 0.05, 0.02], [hl, 0.08], [hl, 0.17], [-hl, 0.17]], 0.26, 0.012), 'aluCast'); g.add(sump);
+    add(mesh(G.rbox(len + 0.03, 0.012, 0.3, 0.004), 'aluCast'), 0, 0.172, 0);
+    for (var sb = 0; sb < n * 2 + 2; sb++) { var sx = -hl + 0.02 + sb * (len - 0.04) / (n * 2 + 1); boltAt(sx, 0.163, 0.142); boltAt(sx, 0.163, -0.142); }
+    for (var rf = 0; rf < 7; rf++) add(mesh(G.rbox(0.006, 0.1, 0.27, 0.002), 'aluCast'), -hl + 0.06 + rf * (len - 0.16) / 6, 0.085, 0);
+    // ---- block (cast iron): deck, side ribs, freeze plugs, mount bosses
+    add(mesh(G.rbox(len, 0.3, 0.32, 0.02), 'castIron'), 0, 0.32, 0);
+    add(mesh(G.rbox(len - 0.02, 0.014, 0.34, 0.004), 'castIron'), 0, 0.462, 0);
+    [-1, 1].forEach(function (sd) {
+      for (var i = 0; i <= n; i++) add(mesh(G.rbox(0.012, 0.25, 0.012, 0.004), 'castIron'), -hl + 0.07 + i * 0.12, 0.32, sd * 0.163);
+      add(mesh(G.rbox(len - 0.06, 0.014, 0.012, 0.004), 'castIron'), 0, 0.24, sd * 0.163);
+      for (var k = 0; k < n; k++) { var fp = mesh(G.revolve([[0, 0], [0.017, 0], [0.019, 0.002], [0.019, 0.005], [0.015, 0.006], [0.013, 0.003], [0, 0.003]], 20), 'brass'); fp.rotation.x = sd * PI / 2; add(fp, -hl + 0.13 + k * 0.12, 0.36, sd * 0.161); }
+    });
+    // ---- cylinder head (aluminium) + exhaust / intake flanges
+    add(mesh(G.rbox(len - 0.02, 0.12, 0.3, 0.015), 'aluCast'), 0, 0.53, 0);
+    add(mesh(G.rbox(len - 0.06, 0.07, 0.016, 0.004), 'steelDark'), 0, 0.515, -0.157);
+    add(mesh(G.rbox(len - 0.06, 0.06, 0.014, 0.004), 'aluCast'), 0, 0.535, 0.156);
+    for (var hb = 0; hb <= n; hb++) { boltAt(-hl + 0.07 + hb * 0.12, 0.594, 0.125); boltAt(-hl + 0.07 + hb * 0.12, 0.594, -0.125); }
+    // ---- valve cover (black composite) with ribs, coils / injectors, loom
+    var cover = mesh(G.extrude([[-hl + 0.02, 0], [hl - 0.02, 0], [hl - 0.035, 0.05], [hl - 0.07, 0.062], [-hl + 0.07, 0.062], [-hl + 0.035, 0.05]], 0.24, 0.014), 'plasticBlack'); add(cover, 0, 0.59, 0);
+    for (var cr = 0; cr < n + 1; cr++) add(mesh(G.rbox(0.008, 0.008, 0.2, 0.003), 'plasticBlack'), -hl + 0.07 + cr * 0.12, 0.654, 0);
+    for (var i2 = 0; i2 < n; i2++) {
+      var cxp = -hl + 0.13 + i2 * 0.12;
+      if (o.diesel) {
+        add(mesh(G.revolve([[0, 0], [0.011, 0], [0.011, 0.03], [0.016, 0.034], [0.016, 0.06], [0.009, 0.066], [0, 0.066]], 16), 'steel'), cxp, 0.652, 0);
+        add(mesh(G.rbox(0.02, 0.014, 0.024, 0.004), 'plasticGrey'), cxp, 0.705, 0.02);
+        add(mesh(G.tube([[cxp, 0.71, -0.008], [cxp, 0.73, -0.05], [cxp + 0.01, 0.7, -0.1]], 0.003), 'steel'));
+      } else {
+        add(mesh(G.rbox(0.05, 0.032, 0.085, 0.01), 'plasticTex'), cxp, 0.668, 0);
+        add(mesh(G.rbox(0.03, 0.016, 0.03, 0.005), 'plasticGrey'), cxp, 0.676, 0.055);
+        add(mesh(G.cyl(0.006, 0.006, 10), 'zinc'), cxp, 0.687, -0.03);
+      }
     }
+    if (o.diesel) add(mesh(G.cylX(0.011, len * 0.72, 16), 'steelDark'), 0, 0.7, -0.105);
+    add(mesh(G.tube([[-hl + 0.08, 0.668, 0.08], [0, 0.676, 0.085], [hl - 0.16, 0.668, 0.08], [hl - 0.06, 0.63, 0.12]], 0.008), 'plasticTex'));
+    // oil filler cap (yellow, with grip bar) on its neck
     var cap = new THREE.Group();
-    var capBody = mesh(G.cyl(0.032, 0.022, 32), 'toolYellow'); cap.add(capBody);
-    var capRib = mesh(G.box(0.05, 0.012, 0.012), 'toolYellow'); capRib.position.y = 0.014; cap.add(capRib);
-    cap.position.set(len / 2 - 0.12, 0.665, 0.06); g.add(cap);
-    var neck = mesh(G.cyl(0.026, 0.02, 24), 'plasticBlack'); neck.position.set(len / 2 - 0.12, 0.652, 0.06); g.add(neck);
-    // intake & exhaust manifolds
+    cap.add(mesh(G.revolve([[0, 0], [0.03, 0], [0.033, 0.004], [0.033, 0.016], [0.029, 0.022], [0, 0.022]], 28), 'toolYellow'));
+    var capRib = mesh(G.rbox(0.052, 0.012, 0.013, 0.004), 'toolYellow'); capRib.position.y = 0.026; cap.add(capRib);
+    for (var kn = 0; kn < 12; kn++) { var kb = mesh(G.box(0.004, 0.014, 0.004), 'toolYellow'); var ka = kn / 12 * PI * 2; kb.position.set(Math.cos(ka) * 0.033, 0.01, Math.sin(ka) * 0.033); cap.add(kb); }
+    cap.position.set(hl - 0.12, 0.654, 0.06); g.add(cap);
+    add(mesh(G.cyl(0.027, 0.02, 24), 'plasticBlack'), hl - 0.12, 0.652, 0.06);
+    // ---- intake: runners, plenum with end caps, throttle body, hose stub
     for (var j = 0; j < n; j++) {
-      var runner = mesh(G.tube([[-len / 2 + 0.13 + j * 0.12, 0.52, 0.15], [-len / 2 + 0.13 + j * 0.12, 0.55, 0.24], [-len / 2 + 0.13 + j * 0.1, 0.62, 0.3]], 0.022), 'plasticBlack');
-      g.add(runner);
-      var ex = mesh(G.tube([[-len / 2 + 0.13 + j * 0.12, 0.5, -0.15], [-len / 2 + 0.13 + j * 0.12, 0.47, -0.22], [-0.02, 0.38, -0.26]], 0.02), 'steelDark');
-      g.add(ex);
+      add(mesh(G.tube([[-hl + 0.13 + j * 0.12, 0.535, 0.15], [-hl + 0.13 + j * 0.12, 0.57, 0.24], [-hl + 0.13 + j * 0.115, 0.625, 0.295]], 0.023), 'plasticBlack'));
+      add(mesh(G.tube([[-hl + 0.13 + j * 0.12, 0.5, -0.15], [-hl + 0.13 + j * 0.12, 0.47, -0.215], [-0.02 + (j - (n - 1) / 2) * 0.03, 0.39, -0.25]], 0.021), 'castIron'));
+      boltAt(-hl + 0.13 + j * 0.12 - 0.03, 0.52, -0.166, 'z'); boltAt(-hl + 0.13 + j * 0.12 + 0.03, 0.52, -0.166, 'z');
     }
-    var plenum = mesh(G.cylX(0.05, len * 0.8, 24), 'plasticBlack'); plenum.position.set(0, 0.63, 0.3); g.add(plenum);
-    var heat = mesh(G.rbox(len * 0.6, 0.15, 0.02, 0.005), 'alu'); heat.position.set(0, 0.45, -0.25); g.add(heat);
-    // front: pulleys + belt
-    var crankP = mesh(G.cylX(0.075, 0.035, 48), 'steelDark'); crankP.position.set(-len / 2 - 0.03, 0.2, 0); g.add(crankP);
-    var altP = mesh(G.cylX(0.03, 0.03, 32), 'steelDark'); altP.position.set(-len / 2 - 0.03, 0.42, 0.2); g.add(altP);
-    var alt = mesh(G.cylX(0.07, 0.12, 32), 'alu'); alt.position.set(-len / 2 + 0.04, 0.42, 0.2); g.add(alt);
-    var tcover = mesh(G.rbox(0.03, 0.5, 0.28, 0.02), 'plasticBlack'); tcover.position.set(-len / 2 - 0.005, 0.4, -0.02); g.add(tcover);
-    // dipstick
+    add(mesh(G.cylX(0.052, len * 0.8, 24), 'plasticBlack'), 0, 0.63, 0.3);
+    [-1, 1].forEach(function (sd) { add(mesh(G.sphere(0.052, 20), 'plasticBlack'), sd * len * 0.4, 0.63, 0.3).scale.x = 0.45; });
+    add(mesh(G.revolve([[0, 0], [0.036, 0], [0.036, 0.012], [0.03, 0.014], [0.03, 0.05], [0.034, 0.052], [0.034, 0.06], [0, 0.06]], 24), 'aluCast'), -len * 0.4 - 0.02, 0.63, 0.3).rotation.z = PI / 2;
+    add(mesh(G.rbox(0.04, 0.04, 0.03, 0.006), 'plasticGrey'), -len * 0.4 - 0.05, 0.672, 0.3);
+    add(mesh(G.tube([[-len * 0.4 - 0.08, 0.63, 0.3], [-len * 0.4 - 0.16, 0.64, 0.27], [-len * 0.4 - 0.2, 0.66, 0.2]], 0.032), 'rubber'));
+    // collector + heat shield + lambda sensor
+    add(mesh(G.revolve([[0, 0], [0.045, 0], [0.05, 0.02], [0.04, 0.09], [0.028, 0.12], [0, 0.12]], 20, true), 'castIron'), -0.02, 0.4, -0.25).rotation.x = PI;
+    var shield = mesh(G.extrude([[-len * 0.32, 0.0], [len * 0.32, 0.0], [len * 0.28, 0.15], [-len * 0.28, 0.15]], 0.004, 0.0015), 'alu'); shield.rotation.x = 0.28; add(shield, 0, 0.405, -0.262);
+    for (var sr = 0; sr < 4; sr++) { var srb = mesh(G.rbox(len * 0.5, 0.006, 0.008, 0.002), 'alu'); srb.rotation.x = 0.28; add(srb, 0, 0.43 + sr * 0.028, -0.268 - sr * 0.008); }
+    [[-len * 0.27, 0.42], [len * 0.27, 0.42], [-len * 0.24, 0.535], [len * 0.24, 0.535]].forEach(function (q) { boltAt(q[0], q[1], -0.266 - (q[1] - 0.405) * 0.28, 'z'); });
+    add(mesh(G.revolve([[0, 0], [0.008, 0], [0.011, 0.004], [0.011, 0.014], [0.007, 0.018], [0.007, 0.05], [0, 0.05]], 6), 'steel'), 0.06, 0.33, -0.27).rotation.x = -1.2;
+    // ---- front (−X): timing cover, pulleys, accessories, belt
+    add(mesh(G.rbox(0.03, 0.26, 0.29, 0.02), 'plasticBlack'), -hl - 0.005, 0.5, -0.02);
+    add(mesh(G.rbox(0.026, 0.25, 0.3, 0.02), 'aluCast'), -hl - 0.003, 0.28, -0.01);
+    for (var tb = 0; tb < 5; tb++) { boltAt(-hl - 0.019, 0.17 + tb * 0.105, 0.13, 'x'); boltAt(-hl - 0.019, 0.17 + tb * 0.105, -0.15, 'x'); }
+    var fx = -hl - 0.036;
+    var crankP = pulley(0.075, 0.03, 6); add(crankP, fx, 0.2, 0);
+    add(mesh(G.hex(0.012, 0.01), 'zinc'), fx - 0.018, 0.2, 0).rotation.z = PI / 2;
+    var altP = pulley(0.028, 0.026, 6); add(altP, fx, 0.43, 0.2);
+    var acP = pulley(0.055, 0.028, 6); add(acP, fx, 0.13, 0.2);
+    var wpP = pulley(0.05, 0.026, 6); add(wpP, fx, 0.4, -0.08);
+    var tenP = mesh(G.cylX(0.032, 0.026, 28), 'plasticBlack'); add(tenP, fx, 0.3, 0.115);
+    add(mesh(G.rbox(0.014, 0.1, 0.03, 0.006), 'aluCast'), fx + 0.02, 0.33, 0.085).rotation.x = -0.5;
+    // alternator: ribbed aluminium housing with vent slots, B+ stud
+    add(mesh(G.revolve([[0, 0], [0.05, 0], [0.066, 0.012], [0.07, 0.03], [0.07, 0.1], [0.064, 0.118], [0.04, 0.128], [0, 0.128]], 28), 'alu'), -hl - 0.02, 0.43, 0.2).rotation.z = -PI / 2;
+    for (var av = 0; av < 14; av++) { var aa = av / 14 * PI * 2; add(mesh(G.box(0.04, 0.006, 0.012), 'blackOxide'), -hl + 0.05, 0.43 + Math.cos(aa) * 0.068, 0.2 + Math.sin(aa) * 0.068).rotation.x = aa; }
+    add(mesh(G.cylX(0.004, 0.02, 10), 'copper'), -hl + 0.115, 0.455, 0.215);
+    add(mesh(G.rbox(0.05, 0.03, 0.06, 0.008), 'aluCast'), -hl + 0.04, 0.37, 0.165);
+    // A/C compressor
+    add(mesh(G.revolve([[0, 0], [0.05, 0], [0.056, 0.006], [0.056, 0.13], [0.05, 0.14], [0, 0.14]], 24), 'aluCast'), -hl - 0.015, 0.13, 0.2).rotation.z = -PI / 2;
+    add(mesh(G.rbox(0.05, 0.03, 0.05, 0.008), 'aluCast'), -hl + 0.08, 0.19, 0.2);
+    // belt around crank → A/C → tensioner (back side) → alternator → water pump
+    try {
+      var path = G.beltPath([{ x: 0, y: 0.2, r: 0.076 }, { x: -0.2, y: 0.13, r: 0.056 }, { x: -0.2, y: 0.43, r: 0.029 }, { x: 0.08, y: 0.4, r: 0.051 }], 0.006);
+      var belt = mesh(G.ribbon(path, 0.004, 0.022), 'rubber'); belt.rotation.y = PI / 2; belt.position.x = fx; g.add(belt);
+    } catch (e) { /* belt is cosmetic */ }
+    // ---- rear (+X): bellhousing flange + flywheel with ring gear, starter
+    add(mesh(G.revolve([[0.13, 0], [0.2, 0], [0.2, 0.014], [0.13, 0.014]], 40), 'castIron'), hl - 0.004, 0.3, 0).rotation.z = -PI / 2;
+    for (var bf = 0; bf < 8; bf++) { var ba = bf / 8 * PI * 2 + 0.3; boltAt(hl + 0.012, 0.3 + Math.cos(ba) * 0.185, Math.sin(ba) * 0.185, 'x'); }
+    add(mesh(G.revolve([[0.03, 0], [0.125, 0], [0.128, 0.004], [0.128, 0.022], [0.11, 0.026], [0.03, 0.026]], 48), 'steelDark'), hl + 0.012, 0.3, 0).rotation.z = -PI / 2;
+    var ring = mesh(G.gear(72, 0.134, 0.128, 0.012, 0.12), 'steel'); ring.rotation.y = PI / 2; add(ring, hl + 0.02, 0.3, 0);
+    add(mesh(G.revolve([[0, 0], [0.036, 0], [0.04, 0.006], [0.04, 0.13], [0.034, 0.14], [0, 0.14]], 24), 'blackOxide'), hl - 0.16, 0.24, 0.2).rotation.z = -PI / 2;
+    add(mesh(G.revolve([[0, 0], [0.02, 0], [0.022, 0.004], [0.022, 0.07], [0, 0.07]], 18), 'zinc'), hl - 0.14, 0.3, 0.21).rotation.z = -PI / 2;
+    // engine mount bracket + lifting eyes
+    add(mesh(G.rbox(0.1, 0.05, 0.08, 0.012), 'aluCast'), hl - 0.1, 0.55, -0.19);
+    [[-hl + 0.06, -0.1], [hl - 0.06, 0.1]].forEach(function (q) { var eye = mesh(G.torus(0.018, 0.005, PI * 2, 16), 'steelDark'); add(eye, q[0], 0.612, q[1]).rotation.y = PI / 2; });
+    // ---- dipstick
     var dip = new THREE.Group();
-    var tubeD = mesh(G.tube([[len / 2 - 0.06, 0.22, 0.14], [len / 2 - 0.04, 0.45, 0.2], [len / 2 - 0.05, 0.66, 0.2]], 0.006), 'steelDark'); g.add(tubeD);
-    var loop = mesh(G.torus(0.018, 0.005, PI * 2, 24), 'toolYellow'); loop.position.set(len / 2 - 0.05, 0.69, 0.2); dip.add(loop);
+    add(mesh(G.tube([[hl - 0.06, 0.22, 0.14], [hl - 0.04, 0.45, 0.2], [hl - 0.05, 0.66, 0.2]], 0.006), 'steelDark'));
+    var loop = mesh(G.torus(0.018, 0.005, PI * 2, 24), 'toolYellow'); loop.position.set(hl - 0.05, 0.692, 0.2); dip.add(loop);
+    var stem = mesh(G.cyl(0.007, 0.016, 12), 'toolYellow'); stem.position.set(hl - 0.05, 0.668, 0.2); dip.add(stem);
     g.add(dip);
-    // oil filter
+    // ---- oil filter
     var filter = new THREE.Group(); filter.name = 'filter';
     if (o.filter === 'spin') {
       var fc = P.filterCan(); fc.rotation.z = PI * 0.75; filter.add(fc);
-      filter.position.set(len / 2 - 0.1, 0.22, 0.18);
+      filter.position.set(hl - 0.1, 0.22, 0.18);
+      add(mesh(G.rbox(0.07, 0.05, 0.03, 0.008), 'aluCast'), hl - 0.1, 0.235, 0.168);
     } else {
-      var housing = mesh(G.lathe([[0.04, 0], [0.045, 0.01], [0.045, 0.12], [0.04, 0.125]], 40), 'plasticBlack'); filter.add(housing);
+      filter.add(mesh(G.revolve([[0.03, -0.02], [0.046, -0.02], [0.046, 0.0], [0.043, 0.004], [0.045, 0.01], [0.045, 0.12], [0.04, 0.125]], 36), 'plasticBlack'));
+      for (var fr = 0; fr < 8; fr++) { var fa = fr / 8 * PI * 2; var rb = mesh(G.box(0.005, 0.1, 0.006), 'plasticBlack'); rb.position.set(Math.cos(fa) * 0.046, 0.06, Math.sin(fa) * 0.046); rb.rotation.y = -fa; filter.add(rb); }
       var fcap = new THREE.Group(); fcap.name = 'filterCap';
-      var fcb = mesh(G.cyl(0.048, 0.03, 40), 'plasticBlack'); fcap.add(fcb);
+      fcap.add(mesh(G.revolve([[0, -0.012], [0.047, -0.012], [0.05, -0.008], [0.05, 0.008], [0.044, 0.015], [0, 0.015]], 36), 'plasticBlack'));
       var fhex = mesh(G.hex(0.019, 0.016), 'plasticBlack'); fhex.position.y = 0.022; fcap.add(fhex);
+      for (var fk = 0; fk < 16; fk++) { var fka = fk / 16 * PI * 2; var fkb = mesh(G.box(0.004, 0.018, 0.005), 'plasticBlack'); fkb.position.set(Math.cos(fka) * 0.05, 0, Math.sin(fka) * 0.05); fkb.rotation.y = -fka; fcap.add(fkb); }
       fcap.position.y = 0.14; filter.add(fcap);
       filter.userData.cap = fcap;
-      filter.position.set(-len / 2 + 0.06, 0.62, 0.2);
+      filter.position.set(-hl + 0.06, 0.62, 0.2);
     }
     g.add(filter);
-    // drain plug on the rear-low side of the sump
+    // ---- drain plug with copper washer on a boss
+    add(mesh(G.cylX(0.02, 0.012, 20), 'aluCast'), hl - 0.004, 0.05, 0);
     var plug = new THREE.Group(); plug.name = 'drainPlug';
     var ph = mesh(G.hex(0.011, 0.012), 'zinc'); ph.rotation.z = PI / 2; plug.add(ph);
     var pw = mesh(G.cylX(0.014, 0.003, 24), 'copper'); pw.position.x = -0.007; plug.add(pw);
-    plug.position.set(len / 2 + 0.004, 0.05, 0); g.add(plug);
-    // engine mounts
+    plug.position.set(hl + 0.004, 0.05, 0); g.add(plug);
     g.userData = { len: len, cap: cap, dipstick: dip, filter: filter, drainPlug: plug, sumpTopY: 0.17, sump: sump };
     return g;
   };

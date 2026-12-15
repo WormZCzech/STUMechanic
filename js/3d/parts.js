@@ -923,25 +923,57 @@
     return g;
   };
 
-  /** Wheel hub with knuckle, CV boot and strut stub. Axis Z, flange face at z=0 facing +Z. */
+  /** Front suspension corner: wheel hub flange, bearing housing, cast knuckle (upright) with strut clamp, caliper ears,
+   *  steering arm and ball-joint boss, MacPherson strut with spring, dust boot and top mount, lower arm stub, tie rod,
+   *  brake dust shield, CV boot + driveshaft, ABS sensor. Axis Z, hub flange face at z = 0 facing +Z (outboard). */
   P.hub = function (o) {
     o = o || {};
     var g = new THREE.Group(); g.name = 'hub';
+    function add(m, x, y, z) { m.position.set(x || 0, y || 0, z || 0); g.add(m); return m; }
     var flange = mesh(G.latheZ([[0.032, 0.012], [0.07, 0.012], [0.072, 0.0], [0.05, -0.008], [0.04, -0.03], [0.032, -0.03]], 64), o.rusty ? 'rust' : 'steelDark');
     g.add(flange);
     var pilot = mesh(G.latheZ([[0.03, 0.03], [0.033, 0.012], [0.02, 0.012], [0.02, 0.03]], 48), 'steel'); g.add(pilot);
+    add(mesh(G.cylZ(0.0195, 0.004, 24), 'blackOxide'), 0, 0, 0.0285);
     for (var i = 0; i < 5; i++) {
       var a = i / 5 * PI * 2 + PI / 2;
-      var h = mesh(G.cylZ(0.0075, 0.004, 16), 'blackOxide'); h.position.set(Math.cos(a) * 0.056, Math.sin(a) * 0.056, 0.0125); g.add(h);
+      add(mesh(G.cylZ(0.0075, 0.004, 16), 'blackOxide'), Math.cos(a) * 0.056, Math.sin(a) * 0.056, 0.0125);
     }
-    var knuckle = mesh(G.rbox(0.13, 0.2, 0.06, 0.02), 'castIron'); knuckle.position.set(0, 0, -0.06); g.add(knuckle);
-    var arm = mesh(G.rbox(0.05, 0.16, 0.04, 0.012), 'castIron'); arm.position.set(0.0, -0.15, -0.07); g.add(arm);
-    var strut = mesh(G.cyl(0.032, 0.34, 32), 'blackOxide'); strut.position.set(0, 0.28, -0.08); strut.rotation.z = 0.06; g.add(strut);
-    var spring = mesh(G.tube((function () { var p = []; for (var k = 0; k <= 60; k++) { var a = k / 60 * PI * 2 * 4; p.push([Math.cos(a) * 0.07, 0.3 + k / 60 * 0.25, -0.08 + Math.sin(a) * 0.07]); } return p; })(), 0.008, false, 240, 8), 'toolYellow');
-    spring.material = M.jackRed; g.add(spring);
-    var boot = mesh(G.lathe([[0.03, 0], [0.042, 0.015], [0.03, 0.03], [0.042, 0.045], [0.03, 0.06], [0.04, 0.075], [0.022, 0.1]], 32), 'rubber');
-    boot.rotation.x = -PI / 2; boot.position.z = -0.09; g.add(boot);
-    var shaft = mesh(G.cylZ(0.014, 0.25, 16), 'steelDark'); shaft.position.z = -0.29; g.add(shaft);
+    // dust shield behind the disc
+    var sh = new THREE.Shape(); sh.absarc(0, 0, 0.15, PI * 0.72, PI * 1.28, true); sh.absarc(0, 0, 0.058, PI * 1.28, PI * 0.72, false);
+    add(mesh(G.extrude(sh, 0.0025, 0.0008, 40), 'steelDark'), 0, 0, -0.03);
+    // bearing housing + knuckle (one casting)
+    add(mesh(G.revolve([[0.03, 0], [0.058, 0], [0.062, 0.004], [0.062, 0.046], [0.056, 0.052], [0.03, 0.052]], 40), 'castIron'), 0, 0, -0.084).rotation.x = PI / 2;
+    var kn = G.extrude([[0.128, -0.05], [0.128, -0.014], [0.062, 0.022], [0.036, 0.075], [0.036, 0.2], [-0.036, 0.2], [-0.036, 0.075], [-0.076, 0.078], [-0.124, 0.072], [-0.124, 0.04], [-0.072, 0.03],
+      [-0.064, 0], [-0.072, -0.03], [-0.124, -0.04], [-0.124, -0.072], [-0.076, -0.078], [-0.032, -0.092], [-0.03, -0.165], [0.03, -0.165], [0.032, -0.092], [0.064, -0.064]], 0.04, 0.009, 6);
+    add(mesh(kn, 'castIron'), 0, 0, -0.062);
+    add(mesh(G.rbox(0.012, 0.1, 0.05, 0.004), 'castIron'), 0.0, 0.135, -0.045);                    // strut clamp slot rib
+    [0.115, 0.165].forEach(function (y) { var b = P.bolt({ r: 0.006, len: 0.08, mat: 'zinc' }); b.rotation.z = -PI / 2; add(b, 0.04, y, -0.062); add(mesh(G.hex(0.01, 0.008), 'zinc'), -0.04, y, -0.062).rotation.z = PI / 2; });
+    // strut (damper + spring + boot + top mount), leaning slightly inboard
+    var strut = new THREE.Group(); strut.position.set(0, 0.1, -0.08); strut.rotation.z = 0.06; g.add(strut);
+    strut.add(mesh(G.revolve([[0, 0], [0.024, 0], [0.026, 0.003], [0.026, 0.2], [0.03, 0.205], [0.074, 0.212], [0.078, 0.222], [0.07, 0.226], [0.03, 0.22], [0.026, 0.26], [0.02, 0.265], [0, 0.265]], 32), 'blackOxide'));
+    var rod = mesh(G.cyl(0.011, 0.2, 16), 'chrome'); rod.position.y = 0.36; strut.add(rod);
+    var bootS = mesh(G.lathe([[0.024, 0.27], [0.032, 0.282], [0.024, 0.294], [0.032, 0.306], [0.024, 0.318], [0.032, 0.33], [0.024, 0.342], [0.032, 0.354], [0.024, 0.366], [0.03, 0.378], [0.02, 0.39]], 24), 'rubber'); strut.add(bootS);
+    var coil = [], turns = 5.2, y0 = 0.226, y1 = 0.44;
+    for (var k = 0; k <= 130; k++) { var u = k / 130, ang = u * PI * 2 * turns; coil.push([Math.cos(ang) * 0.063, y0 + u * (y1 - y0), Math.sin(ang) * 0.063]); }
+    var spring = mesh(G.tube(coil, 0.0068, false, 300, 8), o.springMat || 'blackGloss'); strut.add(spring);
+    strut.add(mesh(G.revolve([[0.012, 0.445], [0.074, 0.445], [0.078, 0.452], [0.06, 0.462], [0.05, 0.478], [0.03, 0.482], [0.012, 0.482]], 32), 'steelDark'));
+    strut.add(mesh(G.revolve([[0.012, 0.482], [0.046, 0.482], [0.05, 0.488], [0.05, 0.498], [0.012, 0.498]], 32), 'rubber'));
+    var topNut = mesh(G.hex(0.012, 0.01), 'zinc'); topNut.position.y = 0.503; strut.add(topNut);
+    // lower arm stub with ball joint, tie rod with boot
+    add(mesh(G.lathe([[0.014, 0], [0.024, 0.006], [0.02, 0.02], [0.012, 0.028]], 20), 'rubber'), 0, -0.196, -0.062);
+    var armL = mesh(G.extrude([[-0.035, -0.02], [0.035, -0.02], [0.06, -0.3], [-0.06, -0.3]], 0.022, 0.006, 4), 'blackOxide'); armL.rotation.x = PI / 2; add(armL, 0, -0.205, -0.04);
+    add(mesh(G.hex(0.011, 0.01), 'zinc'), 0, -0.162, -0.062);
+    add(mesh(G.cylZ(0.0085, 0.3, 14), 'steelDark'), 0.112, -0.032, -0.235);
+    add(mesh(G.lathe([[0.012, 0], [0.02, 0.008], [0.016, 0.022], [0.01, 0.03]], 18), 'rubber'), 0.112, -0.062, -0.068);
+    add(mesh(G.rbox(0.03, 0.022, 0.05, 0.007), 'steelDark'), 0.112, -0.034, -0.078);
+    add(mesh(G.hex(0.009, 0.008), 'zinc'), 0.112, -0.012, -0.066);
+    // CV boot + driveshaft, ABS sensor with cable
+    var boot = mesh(G.lathe([[0.03, 0], [0.044, 0.012], [0.032, 0.026], [0.043, 0.04], [0.031, 0.054], [0.04, 0.068], [0.028, 0.082], [0.022, 0.1]], 32), 'rubber');
+    boot.rotation.x = -PI / 2; boot.position.z = -0.1; g.add(boot);
+    add(mesh(G.cylZ(0.014, 0.25, 16), 'steelDark'), 0, 0, -0.3);
+    add(mesh(G.rbox(0.016, 0.022, 0.014, 0.004), 'plasticBlack'), -0.05, 0.062, -0.058);
+    add(mesh(G.tube([[-0.05, 0.07, -0.062], [-0.06, 0.16, -0.09], [-0.03, 0.3, -0.13]], 0.003), 'rubber'));
+    g.userData.strut = strut; g.userData.spring = spring;
     return g;
   };
 

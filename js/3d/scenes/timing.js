@@ -419,7 +419,7 @@
     build: function (ctx, K) {
       var T = K.T, root = new THREE.Group();
       var bore = 0.041, yh = 0.3;   // cylinder head lower face
-      var cut = K.M.clone('aluCast', { color: 0xc9ccd1, roughness: 0.5 });
+      var cut = K.M.clone('alu', { color: 0xc4c8ce, roughness: 0.42, metalness: 0.35 });   // machined section face
       var back = K.mesh(new THREE.LatheGeometry([new THREE.Vector2(bore, 0.12), new THREE.Vector2(bore, yh)], 40, PI / 2, PI), K.M.clone('castIron', { side: THREE.DoubleSide }));
       root.add(back);
       [-1, 1].forEach(function (s) {

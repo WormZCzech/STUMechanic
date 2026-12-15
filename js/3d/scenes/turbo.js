@@ -233,7 +233,7 @@
   });
 
   R('turbo.boostLeak', {
-    duration: 8, camera: { pos: [0.6, 0.5, 0.75], target: [0.15, 0.2, 0], fov: 34 }, shadow: 0.9, thumbT: 5,
+    duration: 8, camera: { pos: [0.42, 0.52, 0.95], target: [-0.03, 0.15, 0], fov: 34 }, shadow: 0.9, thumbT: 5,
     build: function (ctx, K) {
       var H = S.n5, T = K.T, root = new THREE.Group();
       root.add(H.bench(K, 1.1, 0.6));

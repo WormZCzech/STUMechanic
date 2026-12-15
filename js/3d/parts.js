@@ -9,6 +9,112 @@
   var M = K.M = {}, G = K.G = {}, P = K.P = {}, FX = K.FX = {};
   var PI = Math.PI;
 
+  /* ================================================================ DETAIL
+   * Procedural surface micro-detail injected into Standard/Physical materials (no texture files):
+   * M.detail(material, { pattern, scale, bump, rough, color, space, ... })
+   *   pattern: 'grain' (cast / rubber / plastic), 'floor' (concrete, world space), 'lathe' (concentric machining
+   *            marks around the object's Z axis), 'tyre' (tread blocks + sidewall ribs, axis Z; needs R, W),
+   *            'flake' (metallic paint sparkle), 'weave' (fabric), 'rust' (mottled two-tone)
+   *   scale: features per metre · bump: normal strength · rough: ± roughness variation · color: ± albedo variation
+   *   space: 'object' (default, sticks to moving parts) | 'world'
+   * Clones made with material.clone() keep the detail (Material.copy is patched below). */
+  var _matCopy = THREE.Material.prototype.copy;
+  THREE.Material.prototype.copy = function (src) {
+    _matCopy.call(this, src);
+    if (src.userData && src.userData.detailOpts) {
+      this.onBeforeCompile = src.onBeforeCompile;
+      this.customProgramCacheKey = src.customProgramCacheKey;
+      this.extensions = src.extensions;
+    }
+    if (this.userData) { delete this.userData.shared; delete this.userData.keepMap; } // a copy is never the shared original
+    return this;
+  };
+  var NOISE_GLSL = [
+    'float stuHash(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }',
+    'float stuNoise(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);',
+    '  return mix(mix(mix(stuHash(i), stuHash(i + vec3(1,0,0)), f.x), mix(stuHash(i + vec3(0,1,0)), stuHash(i + vec3(1,1,0)), f.x), f.y),',
+    '             mix(mix(stuHash(i + vec3(0,0,1)), stuHash(i + vec3(1,0,1)), f.x), mix(stuHash(i + vec3(0,1,1)), stuHash(i + vec3(1,1,1)), f.x), f.y), f.z); }',
+    'float stuFbm(vec3 p){ return stuNoise(p) * 0.6 + stuNoise(p * 2.7 + 3.1) * 0.3 + stuNoise(p * 6.3 + 7.7) * 0.1; }'
+  ].join('\n');
+  function f(n) { var t = String(+n); return t.indexOf('.') < 0 && t.indexOf('e') < 0 ? t + '.0' : t; }
+  /** GLSL that sets: float stuH (height 0..1 for bump), float stuR (roughness factor), vec3 stuC (albedo factor),
+   *  float stuF (0..1 fade: 0 when the detail is smaller than a pixel – avoids shimmering "TV static"). */
+  function patternGLSL(o) {
+    var sc = f(o.scale || 200), rv = f(o.rough || 0), cv = f(o.color || 0);
+    var fade = 'float stuF = 1.0 - smoothstep(0.25, 0.7, max(length(dFdx(q)), length(dFdy(q))));';
+    switch (o.pattern) {
+      case 'floor':
+        return 'vec3 q0 = vStuPos * ' + sc + '; vec3 q = q0 * 60.0; ' + fade +
+          ' float midF = 1.0 - smoothstep(0.02, 0.08, max(length(dFdx(q0)), length(dFdy(q0))));' +
+          ' float big = mix(0.5, stuFbm(q0 * 0.3), 1.0 - smoothstep(0.05, 0.3, max(length(dFdx(q0)), length(dFdy(q0))))); float mid = mix(0.5, stuNoise(q0 * 4.0), midF); float fine = stuNoise(q) * stuF;' +
+          ' float px = max(length(dFdx(q0.xz)), length(dFdy(q0.xz)));' +
+          ' vec2 jt = abs(fract(q0.xz / 4.0) - 0.5) * 4.0; float jd = 2.0 - max(jt.x, jt.y); float joint = (1.0 - smoothstep(0.004, 0.006 + px, jd)) * (1.0 - smoothstep(0.02, 0.06, px));' +
+          ' float dF = 1.0 - smoothstep(5.0, 13.0, length(vViewPosition)); big = mix(0.5, big, dF); mid = mix(0.5, mid, dF); joint *= dF;' +
+          ' float stuH = fine;' +
+          ' float stuR = 1.0 + (big - 0.5) * 2.0 * ' + rv + ' + (mid - 0.5) * ' + rv + ' + joint * 0.5;' +
+          ' vec3 stuC = vec3(1.0 + (big - 0.5) * 2.0 * ' + cv + ' + (mid - 0.5) * 0.04 + (fine - 0.5 * stuF) * 0.05 - joint * 0.3);';
+      case 'lathe':
+        return 'float rr = length(vStuPos.xy); vec3 q = vec3(rr * ' + sc + ' * 0.16); ' + fade +
+          ' float ring = sin(rr * ' + sc + ') * 0.5 + 0.5; float n1 = stuNoise(vec3(rr * ' + sc + ' * 0.07, 0.0, 0.0)); float n2 = stuNoise(vec3(rr * ' + sc + ' * 0.011, 3.0, 0.0));' +
+          ' float stuH = (ring * 0.6 + n1 * 0.4) * stuF;' +
+          ' float stuR = 1.0 + ((n1 - 0.5) * stuF + (n2 - 0.5)) * 2.0 * ' + rv + ';' +
+          ' vec3 stuC = vec3(1.0 + ((n1 - 0.5) * stuF + (n2 - 0.5)) * 2.0 * ' + cv + ');';
+      case 'tyre':
+        return 'float R = ' + f(o.R) + '; float W = ' + f(o.W) + '; float rr = length(vStuPos.xy); float ang = atan(vStuPos.y, vStuPos.x); float az = abs(vStuPos.z);' +
+          ' vec3 q = vStuPos * 160.0; ' + fade + ' vec3 q2 = vStuPos * 900.0; float fineF = 1.0 - smoothstep(0.25, 0.7, max(length(dFdx(q2)), length(dFdy(q2))));' +
+          ' float tread = smoothstep(R - 0.024, R - 0.012, rr) * (1.0 - smoothstep(W * 0.41, W * 0.47, az));' +
+          ' float lug = fract(ang * ' + f(o.lugs || 64) + ' / 6.2831853 + az / W * 1.4 * sign(vStuPos.z));' +
+          ' float sipe = smoothstep(0.0, 0.1, lug) * (1.0 - smoothstep(0.84, 0.94, lug));' +
+          ' float zc = az / W; float groove = (1.0 - smoothstep(0.014, 0.03, abs(zc - 0.11))) + (1.0 - smoothstep(0.014, 0.03, abs(zc - 0.29)));' +
+          ' float blocks = mix(1.0, sipe, stuF) * (1.0 - clamp(groove, 0.0, 1.0));' +
+          ' float side = 1.0 - tread; float rib = (sin(rr * 1100.0) * 0.5 + 0.5) * smoothstep(R * 0.74, R * 0.78, rr) * (1.0 - smoothstep(R * 0.80, R * 0.82, rr)) * fineF;' +
+          ' float letters = step(0.5, stuNoise(vec3(ang * 26.0, rr * 300.0, 1.0))) * smoothstep(R * 0.845, R * 0.855, rr) * (1.0 - smoothstep(R * 0.905, R * 0.915, rr)) * stuF;' +
+          ' float grain = stuNoise(q2) * fineF;' +
+          ' float stuH = tread * blocks * 40.0 + side * (rib * 3.0 + letters * 8.0) + grain;' +
+          ' float stuR = 1.0 - side * letters * 0.1 + (grain - 0.5 * fineF) * 0.1;' +
+          ' vec3 stuC = vec3(1.0 - tread * (1.0 - blocks) * 0.5 + side * letters * 0.3 + (grain - 0.5 * fineF) * 0.1);';
+      case 'flake':
+        return 'vec3 q = vStuPos * ' + sc + '; ' + fade + ' float fl = stuHash(floor(q)); float stuH = fl * stuF; float stuR = 1.0; vec3 stuC = vec3(1.0 + (fl - 0.5) * 2.0 * ' + cv + ' * stuF);';
+      case 'weave':
+        return 'vec3 q = vStuPos * ' + sc + '; ' + fade + ' float wv = sin(q.x * 6.2831853) * sin(q.y * 6.2831853) * sin(q.z * 6.2831853 + 1.0); float n1 = stuNoise(q * 0.07);' +
+          ' float stuH = (wv * 0.5 + 0.5) * stuF; float stuR = 1.0 + (n1 - 0.5) * 2.0 * ' + rv + '; vec3 stuC = vec3(1.0 + (wv * 0.5) * 2.0 * ' + cv + ' * stuF + (n1 - 0.5) * ' + cv + ');';
+      case 'rust':
+        return 'vec3 q = vStuPos * ' + sc + '; ' + fade + ' float big = stuFbm(q * 0.12); float fine = stuFbm(q);' +
+          ' float stuH = fine * stuF; float stuR = 1.0 + (fine - 0.5) * 2.0 * ' + rv + ' * stuF;' +
+          ' vec3 stuC = mix(vec3(0.6, 0.45, 0.38), vec3(1.3, 1.08, 0.86), smoothstep(0.3, 0.7, big)) * (1.0 + (fine - 0.5) * 2.0 * ' + cv + ' * stuF);';
+      default: // grain
+        return 'vec3 q = vStuPos * ' + sc + '; ' + fade + ' float g = stuFbm(q); float big = stuNoise(q * 0.045); float stuH = g * stuF;' +
+          ' float stuR = 1.0 + (g - 0.5) * 2.0 * ' + rv + ' * stuF + (big - 0.5) * ' + rv + ';' +
+          ' vec3 stuC = vec3(1.0 + (g - 0.5) * 2.0 * ' + cv + ' * stuF + (big - 0.5) * ' + cv + ');';
+    }
+  }
+  M.detail = function (mat, o) {
+    o = Object.assign({ pattern: 'grain', scale: 200, bump: 1, rough: 0.1, color: 0.05, space: 'object' }, o || {});
+    var key = JSON.stringify(o);
+    mat.userData.detailOpts = o;
+    mat.extensions = { derivatives: true };
+    mat.customProgramCacheKey = function () { return 'stu:' + key; };
+    mat.onBeforeCompile = function (sh) {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vStuPos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + (o.space === 'world' ? 'vStuPos = (modelMatrix * vec4(position, 1.0)).xyz;' : 'vStuPos = position;'));
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vStuPos;\n' + NOISE_GLSL)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + patternGLSL(o) + '\ndiffuseColor.rgb *= stuC;')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * stuR, 0.03, 1.0);')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (o.bump ? [
+          '{ vec2 dH = vec2(dFdx(stuH), dFdy(stuH)) * ' + f(o.height != null ? o.height : o.bump * 0.1 / ((o.pattern === 'floor' ? 60 : (o.pattern === 'lathe' ? 0.16 : 1)) * (o.scale || 200))) + ';',
+          '  vec3 sX = dFdx(-vViewPosition); vec3 sY = dFdy(-vViewPosition);',
+          '  vec3 r1 = cross(sY, normal); vec3 r2 = cross(normal, sX);',
+          '  float det = dot(sX, r1);',
+          '  vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);',
+          '  normal = normalize(abs(det) * normal - grad); }'
+        ].join('\n') : ''));
+    };
+    mat.needsUpdate = true;
+    return mat;
+  };
+
   /* =============================================================== MATERIALS */
   function def(name, params, physical) {
     var m = physical ? new THREE.MeshPhysicalMaterial(params) : new THREE.MeshStandardMaterial(params);
@@ -53,7 +159,7 @@
   def('lens', { color: 0xf4f7fb, metalness: 0, roughness: 0.03, transparent: true, opacity: 0.35, clearcoat: 1 }, true);
   def('reflector', { color: 0xe6e9ee, metalness: 1, roughness: 0.12 });
   def('oil', { color: 0xc98a12, metalness: 0, roughness: 0.06, transparent: true, opacity: 0.9 }, true);
-  def('oilOld', { color: 0x2b1d0c, metalness: 0, roughness: 0.08, transparent: true, opacity: 0.95 }, true);
+  def('oilOld', { color: 0x2b1d0c, metalness: 0, roughness: 0.08, transparent: true, opacity: 0.95, envMapIntensity: 0.45 }, true);
   def('brakeFluid', { color: 0xd8b25a, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.65 }, true);
   def('coolantPink', { color: 0xe0487a, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.75 }, true);
   def('coolantViolet', { color: 0x9b4fd1, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.75 }, true);
@@ -78,15 +184,56 @@
   def('epoxy', { color: 0x6a7a68, metalness: 0, roughness: 0.6 });
   def('tape', { color: 0xe9d8a6, metalness: 0, roughness: 0.9 });
 
+  // ---- surface detail on the shared materials (lifts every scene that uses them)
+  M.detail(M.castIron, { pattern: 'grain', scale: 420, bump: 1.3, rough: 0.16, color: 0.09 });
+  M.detail(M.aluCast, { pattern: 'grain', scale: 520, bump: 1.0, rough: 0.14, color: 0.06 });
+  M.detail(M.steelDark, { pattern: 'grain', scale: 900, bump: 0.35, rough: 0.14, color: 0.04 });
+  M.detail(M.steel, { pattern: 'grain', scale: 1400, bump: 0.15, rough: 0.12, color: 0.03 });
+  M.detail(M.zinc, { pattern: 'grain', scale: 1100, bump: 0.2, rough: 0.14, color: 0.05 });
+  M.detail(M.blackOxide, { pattern: 'grain', scale: 1000, bump: 0.3, rough: 0.12, color: 0.05 });
+  M.detail(M.discFace, { pattern: 'lathe', scale: 2600, bump: 0.5, rough: 0.22, color: 0.04 });
+  M.detail(M.rubber, { pattern: 'grain', scale: 700, bump: 0.6, rough: 0.06, color: 0.08 });
+  M.detail(M.tire, { pattern: 'grain', scale: 700, bump: 0.6, rough: 0.06, color: 0.08 });
+  /** Tyre rubber with tread blocks and sidewall ribs for a tyre of radius R and width W (axis Z). */
+  var tyreMats = {};
+  M.tyre = function (R, W) {
+    var k = R.toFixed(3) + '|' + W.toFixed(3);
+    if (!tyreMats[k]) {
+      var m = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, metalness: 0, roughness: 0.86 });
+      m.userData.shared = true;
+      tyreMats[k] = M.detail(m, { pattern: 'tyre', R: R, W: W, lugs: Math.round(R * 230), bump: 1, height: 0.00012 });
+    }
+    return tyreMats[k];
+  };
+  M.detail(M.gripRubber, { pattern: 'grain', scale: 500, bump: 1.0, rough: 0.05, color: 0.08 });
+  M.detail(M.plasticTex, { pattern: 'grain', scale: 1100, bump: 0.9, rough: 0.06, color: 0.05 });
+  M.detail(M.plasticBlack, { pattern: 'grain', scale: 1500, bump: 0.3, rough: 0.1, color: 0.04 });
+  M.detail(M.plasticGrey, { pattern: 'grain', scale: 1500, bump: 0.3, rough: 0.1, color: 0.04 });
+  M.detail(M.padFriction, { pattern: 'grain', scale: 900, bump: 1.2, rough: 0.0, color: 0.22 });
+  M.detail(M.rust, { pattern: 'rust', scale: 260, bump: 1.6, rough: 0.0, color: 0.15 });
+  M.detail(M.concrete, { pattern: 'grain', scale: 160, bump: 1.4, rough: 0.05, color: 0.1 });
+  M.detail(M.wood, { pattern: 'grain', scale: 60, bump: 0.8, rough: 0.1, color: 0.14 });
+  M.detail(M.fabric, { pattern: 'weave', scale: 900, bump: 1.0, rough: 0.05, color: 0.1 });
+  M.detail(M.leather, { pattern: 'grain', scale: 380, bump: 1.4, rough: 0.12, color: 0.06 });
+  M.detail(M.filler, { pattern: 'grain', scale: 500, bump: 0.8, rough: 0.05, color: 0.05 });
+  M.detail(M.primerGrey, { pattern: 'grain', scale: 1500, bump: 0.3, rough: 0.05, color: 0.03 });
+  M.detail(M.paper, { pattern: 'grain', scale: 600, bump: 0.6, rough: 0.0, color: 0.06 });
+  M.detail(M.paperDirty, { pattern: 'grain', scale: 300, bump: 0.8, rough: 0.0, color: 0.2 });
+  M.detail(M.jackRed, { pattern: 'grain', scale: 1300, bump: 0.25, rough: 0.12, color: 0.04 });
+  M.detail(M.toolYellow, { pattern: 'grain', scale: 1300, bump: 0.2, rough: 0.1, color: 0.04 });
+  M.detail(M.toolRed, { pattern: 'grain', scale: 1300, bump: 0.2, rough: 0.1, color: 0.04 });
+  M.detail(M.toolBlue, { pattern: 'grain', scale: 1300, bump: 0.2, rough: 0.1, color: 0.04 });
+
   var paintCache = {};
   /** Metallic car paint with clear coat. */
   M.carPaint = function (hex, opts) {
     var key = hex + JSON.stringify(opts || {});
     if (paintCache[key]) return paintCache[key];
     var m = new THREE.MeshPhysicalMaterial(Object.assign({
-      color: hex, metalness: 0.3, roughness: 0.4, clearcoat: 1, clearcoatRoughness: 0.04
+      color: hex, metalness: 0.45, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.03
     }, opts || {}));
     m.userData.shared = true;
+    M.detail(m, { pattern: 'flake', scale: 3500, bump: 0.7, rough: 0, color: 0.06 });
     paintCache[key] = m;
     return m;
   };
@@ -94,7 +241,6 @@
   M.clone = function (name, overrides) {
     var src = typeof name === 'string' ? M[name] : name;
     var m = src.clone();
-    m.userData = {};
     if (overrides) Object.keys(overrides).forEach(function (k) {
       if (k === 'color' || k === 'emissive') m[k] = new THREE.Color(overrides[k]); else m[k] = overrides[k];
     });
@@ -264,7 +410,6 @@
     obj.traverse(function (o) {
       if (!o.isMesh) return;
       o.material = o.material.clone();
-      o.material.userData = {};
       o.material.emissive = new THREE.Color(color || 0xf5a524);
       o.material.emissiveIntensity = 0;
       mats.push(o.material);
@@ -277,7 +422,6 @@
     obj.traverse(function (o) {
       if (!o.isMesh) return;
       o.material = o.material.clone();
-      o.material.userData = {};
       o.material.transparent = true;
       o.material._baseOpacity = o.material.opacity;
       mats.push(o.material);

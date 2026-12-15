@@ -94,65 +94,269 @@
   function themeColors() {
     return {
       bg: new THREE.Color(cssVar('--a-bg', '#1b2130')),
-      floor: new THREE.Color(cssVar('--a-ground', '#252c3a'))
+      floor: (function () {
+        var c = new THREE.Color(cssVar('--a-ground', '#252c3a')), hsl = {};
+        c.getHSL(hsl);
+        // light theme → mid-light concrete (so shadows read), dark theme → dark workshop floor
+        return c.setHSL(hsl.h, hsl.s * 0.35, hsl.l > 0.5 ? 0.44 : Math.max(0.1, hsl.l * 0.9));
+      })()
     };
   }
 
   /* ------------------------------------------------------------- environment */
-  /** Studio environment for realistic reflections (softboxes in a grey room). */
+  /** Photo-studio environment for reflections: dark-to-light walls, long overhead light strips
+   *  (they draw the highlight lines along car bodies), side softboxes and a dark floor. */
   function makeEnv(renderer) {
     var scene = new THREE.Scene();
-    var room = new THREE.Mesh(new THREE.BoxGeometry(20, 10, 20), new THREE.MeshBasicMaterial({ side: THREE.BackSide, color: 0x5a6068 }));
-    room.position.y = 4;
-    scene.add(room);
-    var floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshBasicMaterial({ color: 0x3a3e44 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -0.9;
-    scene.add(floor);
-    function box(w, h, x, y, z, ry, intensity) {
-      var m = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    function wall(w, h, x, y, z, ry, top, bottom) {
+      var g = new THREE.PlaneGeometry(w, h, 1, 8);
+      var col = [], pos = g.attributes.position, ct = new THREE.Color(top), cb = new THREE.Color(bottom), c = new THREE.Color();
+      for (var i = 0; i < pos.count; i++) { var k = (pos.getY(i) / h) + 0.5; c.copy(cb).lerp(ct, k); col.push(c.r, c.g, c.b); }
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      var m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      m.position.set(x, y, z); m.rotation.y = ry; scene.add(m);
+    }
+    wall(24, 10, 0, 4, -12, 0, 0x767d87, 0x1e2125);
+    wall(24, 10, 0, 4, 12, Math.PI, 0x6a717a, 0x1c1f23);
+    wall(24, 10, -12, 4, 0, Math.PI / 2, 0x767d87, 0x1e2125);
+    wall(24, 10, 12, 4, 0, -Math.PI / 2, 0x636a72, 0x1c1f23);
+    var ceil = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0x3c4148, side: THREE.DoubleSide }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.y = 9; scene.add(ceil);
+    var floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ color: 0x24262a, side: THREE.DoubleSide }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -1; scene.add(floor);
+    function light(w, h, x, y, z, intensity, look) {
+      var m = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
       m.color.setScalar(intensity);
       var b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
-      b.position.set(x, y, z); b.lookAt(0, 1, 0); if (ry) b.rotation.z = ry;
+      b.position.set(x, y, z);
+      if (look) b.lookAt(look[0], look[1], look[2]); else b.rotation.x = Math.PI / 2;
       scene.add(b);
     }
-    box(8, 1.2, 0, 8.5, 0, 0, 9);     // long ceiling strip
-    box(5, 3, -9, 4, 3, 0, 5);        // left softbox
-    box(5, 3, 9, 3.5, -4, 0, 4);      // right softbox
-    box(3, 6, 2, 3, 9.5, 0, 3);       // back panel
+    light(16, 0.8, 0, 8.6, -3.2, 6);          // three long ceiling strips along the car
+    light(16, 0.9, 0, 8.8, 0, 7);
+    light(16, 0.8, 0, 8.6, 3.2, 6);
+    light(5, 3.2, -11, 4.2, 4, 3.6, [0, 1, 0]);  // left softbox
+    light(5, 3.2, 11, 3.8, -5, 3, [0, 1, 0]);  // right softbox
+    light(6, 2.4, 3, 3.5, 11.5, 2.6, [0, 1, 0]); // front panel
+    light(3, 5, -6, 3.5, -11.5, 2, [0, 1, 0]); // rear kicker
     var pm = new THREE.PMREMGenerator(renderer);
-    var tex = pm.fromScene(scene, 0.04).texture;
+    var tex = pm.fromScene(scene, 0.03).texture;
     pm.dispose();
     scene.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
     return tex;
   }
+
+  /* ------------------------------------------------------ graphics quality */
+  /** 'high' = ambient occlusion + MSAA post pipeline (desktop); 'low' = direct render (phones, weak GPUs).
+   *  Override with localStorage stu.gfx = "high" | "low". */
+  E.quality = function () {
+    var forced = S.store.get('gfx', 'auto');
+    if (forced === 'high' || forced === 'low') return forced;
+    try {
+      if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return 'low';
+      if (Math.min(screen.width, screen.height) < 700) return 'low';
+    } catch (e) { /* */ }
+    return 'high';
+  };
 
   /* -------------------------------------------------------------- renderers */
   function makeRenderer(preserve) {
     var r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: !!preserve, powerPreference: 'high-performance' });
     r.outputEncoding = THREE.sRGBEncoding;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r._env = makeEnv(r);
+    r._post = null;
     return r;
   }
   var liveRenderer = null, snapRenderer = null;
   function getLive() { if (!liveRenderer) liveRenderer = makeRenderer(false); return liveRenderer; }
   function getSnap() { if (!snapRenderer) { snapRenderer = makeRenderer(true); snapRenderer.setPixelRatio(1); } return snapRenderer; }
 
+  /* ------------------------------------------------------- post-processing
+   * beauty (MSAA, half-float) + normal/depth pre-pass → SSAO (half res) → depth-aware blur → composite to screen.
+   * Tone mapping happens in the materials (r147), the composite only converts linear → sRGB. */
+  var FSQ_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+  var AO_FS = [
+    '#include <packing>',
+    'uniform sampler2D tNormal; uniform sampler2D tDepth; uniform vec3 kernel[16];',
+    'uniform mat4 proj; uniform mat4 projInv; uniform float near; uniform float far; uniform float radius; uniform vec2 res;',
+    'varying vec2 vUv;',
+    'float vz(vec2 uv){ return perspectiveDepthToViewZ(texture2D(tDepth, uv).x, near, far); }',
+    'vec3 vpos(vec2 uv, float z){ float d = viewZToPerspectiveDepth(z, near, far); float w = proj[2][3] * z + proj[3][3];',
+    '  vec4 c = vec4((vec3(uv, d) - 0.5) * 2.0, 1.0) * w; return (projInv * c).xyz; }',
+    'float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+    'void main(){',
+    '  float d0 = texture2D(tDepth, vUv).x;',
+    '  if (d0 >= 0.9999) { gl_FragColor = vec4(1.0); return; }',
+    '  float z = vz(vUv); vec3 P = vpos(vUv, z);',
+    '  vec3 N = normalize(texture2D(tNormal, vUv).xyz * 2.0 - 1.0);',
+    '  float a = hash(gl_FragCoord.xy) * 6.2831853;',
+    '  vec3 rnd = vec3(cos(a), sin(a), 0.0);',
+    '  vec3 T = normalize(rnd - N * dot(rnd, N)); vec3 B = cross(N, T); mat3 TBN = mat3(T, B, N);',
+    '  float occ = 0.0;',
+    '  for (int i = 0; i < 16; i++) {',
+    '    vec3 sp = P + TBN * kernel[i] * radius;',
+    '    vec4 o = proj * vec4(sp, 1.0); vec2 uv = o.xy / o.w * 0.5 + 0.5;',
+    '    float sz = vz(uv);',
+    '    float range = smoothstep(0.0, 1.0, radius / max(abs(z - sz), 1e-4));',
+    '    occ += step(sp.z + radius * 0.05 + abs(z) * 0.004, sz) * range;',
+    '  }',
+    '  float ao = 1.0 - occ / 16.0;',
+    '  ao = mix(ao, 1.0, smoothstep(radius * 50.0, radius * 110.0, -z));   // no AO far away (grazing-angle noise)',
+    '  gl_FragColor = vec4(vec3(ao), 1.0);',
+    '}'
+  ].join('\n');
+  var BLUR_FS = [
+    '#include <packing>',
+    'uniform sampler2D tAO; uniform sampler2D tDepth; uniform vec2 texel; uniform float near; uniform float far; uniform float radius;',
+    'varying vec2 vUv;',
+    'float vz(vec2 uv){ return perspectiveDepthToViewZ(texture2D(tDepth, uv).x, near, far); }',
+    'void main(){',
+    '  float z = vz(vUv); float sum = 0.0; float wsum = 0.0;',
+    '  for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) {',
+    '    vec2 uv = vUv + vec2(float(x), float(y)) * texel;',
+    '    float w = 1.0 - smoothstep(0.0, radius * 0.6, abs(vz(uv) - z));',
+    '    sum += texture2D(tAO, uv).r * w; wsum += w;',
+    '  }',
+    '  gl_FragColor = vec4(vec3(wsum > 0.0 ? sum / wsum : 1.0), 1.0);',
+    '}'
+  ].join('\n');
+  var COMP_FS = [
+    'uniform sampler2D tAO; uniform float aoStrength; uniform float vignette;',
+    'varying vec2 vUv;',
+    'void main(){',
+    '  float ao = texture2D(tAO, vUv).r; ao = mix(1.0, ao, aoStrength);',
+    '  vec2 q = vUv - 0.5; float v = 1.0 - vignette * dot(q, q);',
+    '  gl_FragColor = vec4(vec3(ao * v), 1.0);',
+    '}'
+  ].join('\n');
+
+  /** Ambient occlusion: the scene is rendered normally to the canvas (identical colours / blending / MSAA),
+   *  then a half-resolution normal+depth pre-pass feeds an SSAO pass whose result is multiplied on top. */
+  function Post(renderer) {
+    this.ok = renderer.capabilities.isWebGL2;
+    if (!this.ok) return;
+    this.renderer = renderer;
+    this.w = 0; this.h = 0;
+    this.normalMat = new THREE.MeshNormalMaterial();
+    var kernel = [], seed = 7;
+    function rnd() { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }
+    for (var i = 0; i < 16; i++) {
+      var v = new THREE.Vector3(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 0.9 + 0.1).normalize();
+      var sc = i / 16; sc = 0.1 + 0.9 * sc * sc;
+      kernel.push(v.multiplyScalar(sc * (0.4 + 0.6 * rnd())));
+    }
+    var geo = new THREE.PlaneGeometry(2, 2);
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    function quad(fs, uniforms, extra) {
+      var m = new THREE.ShaderMaterial(Object.assign({ vertexShader: FSQ_VS, fragmentShader: fs, uniforms: uniforms, depthTest: false, depthWrite: false, toneMapped: false }, extra || {}));
+      var q = new THREE.Mesh(geo, m); q.frustumCulled = false; return q;
+    }
+    this.aoQuad = quad(AO_FS, { tNormal: { value: null }, tDepth: { value: null }, kernel: { value: kernel }, proj: { value: new THREE.Matrix4() }, projInv: { value: new THREE.Matrix4() },
+      near: { value: 0.03 }, far: { value: 120 }, radius: { value: 0.1 }, res: { value: new THREE.Vector2() } });
+    this.blurQuad = quad(BLUR_FS, { tAO: { value: null }, tDepth: { value: null }, texel: { value: new THREE.Vector2() }, near: { value: 0.03 }, far: { value: 120 }, radius: { value: 0.1 } });
+    this.compQuad = quad(COMP_FS, { tAO: { value: null }, aoStrength: { value: 0.9 }, vignette: { value: 0.3 } }, { blending: THREE.MultiplyBlending, transparent: true });
+  }
+  Post.prototype.setSize = function (w, h) {
+    if (w === this.w && h === this.h) return;
+    this.w = w; this.h = h;
+    ['rtNormal', 'rtAO', 'rtBlur'].forEach(function (k) { if (this[k]) this[k].dispose(); }, this);
+    var hw = Math.max(2, Math.round(w / 2)), hh = Math.max(2, Math.round(h / 2));
+    this.rtNormal = new THREE.WebGLRenderTarget(hw, hh, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+    this.rtNormal.depthTexture = new THREE.DepthTexture(hw, hh);
+    this.rtNormal.depthTexture.type = THREE.UnsignedIntType;
+    this.rtAO = new THREE.WebGLRenderTarget(hw, hh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.rtBlur = new THREE.WebGLRenderTarget(hw, hh, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.aoQuad.material.uniforms.res.value.set(hw, hh);
+    this.blurQuad.material.uniforms.texel.value.set(1 / hw, 1 / hh);
+  };
+  Post.prototype.render = function (scene, camera, focusDist) {
+    var r = this.renderer, size = r.getDrawingBufferSize(new THREE.Vector2());
+    this.setSize(size.x, size.y);
+    // 1) beauty straight to the canvas
+    r.setRenderTarget(null); r.render(scene, camera);
+    // 2) normals + depth of opaque geometry only
+    var hidden = [], bg = scene.background, fog = scene.fog;
+    scene.traverse(function (o) {
+      if (!o.visible) return;
+      var m = o.material;
+      var skip = o.isLine || o.isPoints || o.isSprite || (o.isMesh && (o.userData.noShadow || (m && !Array.isArray(m) && (m.transparent || m.opacity < 1 || m.isMeshBasicMaterial))));
+      if (skip) { o.visible = false; hidden.push(o); }
+    });
+    scene.background = null; scene.fog = null; scene.overrideMaterial = this.normalMat;
+    var sh = r.shadowMap.autoUpdate, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha(), ac = r.autoClear;
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(this.rtNormal); r.setClearColor(0x8080ff, 1); r.clear(); r.render(scene, camera);
+    r.shadowMap.autoUpdate = sh; r.setClearColor(cc, ca);
+    scene.overrideMaterial = null; scene.background = bg; scene.fog = fog;
+    hidden.forEach(function (o) { o.visible = true; });
+    // 3) AO + blur
+    var radius = Math.max(0.012, Math.min(0.4, (focusDist || 3) * 0.05));
+    var u = this.aoQuad.material.uniforms;
+    u.tNormal.value = this.rtNormal.texture; u.tDepth.value = this.rtNormal.depthTexture;
+    u.proj.value.copy(camera.projectionMatrix); u.projInv.value.copy(camera.projectionMatrixInverse);
+    u.near.value = camera.near; u.far.value = camera.far; u.radius.value = radius;
+    r.setRenderTarget(this.rtAO); r.render(this.aoQuad, this.cam);
+    var b = this.blurQuad.material.uniforms;
+    b.tAO.value = this.rtAO.texture; b.tDepth.value = this.rtNormal.depthTexture; b.near.value = camera.near; b.far.value = camera.far; b.radius.value = radius;
+    r.setRenderTarget(this.rtBlur); r.render(this.blurQuad, this.cam);
+    // 4) multiply onto the canvas
+    this.compQuad.material.uniforms.tAO.value = this.rtBlur.texture;
+    r.setRenderTarget(null); r.autoClear = false; r.render(this.compQuad, this.cam); r.autoClear = ac;
+  };
+
+  /** Render one frame with the best pipeline available for this device. */
+  function renderFrame(renderer, scene, camera, focusDist) {
+    if (E.quality() === 'high') {
+      if (!renderer._post) renderer._post = new Post(renderer);
+      if (renderer._post.ok) {
+        try { renderer._post.render(scene, camera, focusDist); return; }
+        catch (e) { console.warn('3D post-processing disabled', e); renderer._post.ok = false; renderer.setRenderTarget(null); }
+      }
+    }
+    renderer.render(scene, camera);
+  }
+  E.renderFrame = renderFrame;
+
   /* -------------------------------------------------------------- world */
+  var bgCache = {};
+  function backdrop(col) {
+    var key = col.bg.getHexString();
+    if (bgCache[key]) return bgCache[key];
+    var c = document.createElement('canvas'); c.width = 4; c.height = 256;
+    var x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
+    var top = col.bg.clone().multiplyScalar(0.72), mid = col.bg.clone();
+    g.addColorStop(0, '#' + top.getHexString()); g.addColorStop(0.55, '#' + mid.getHexString()); g.addColorStop(1, '#' + mid.getHexString());
+    x.fillStyle = g; x.fillRect(0, 0, 4, 256);
+    var t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.userData = { keep: true };
+    bgCache[key] = t;
+    return t;
+  }
+  var floorMats = {};
+  function floorMaterial(col) {
+    var key = col.floor.getHexString();
+    if (floorMats[key]) return floorMats[key];
+    var m = new THREE.MeshStandardMaterial({ color: col.floor, roughness: 0.8, metalness: 0.0, envMapIntensity: 0.5 });
+    m.userData.shared = true;
+    if (K.M && K.M.detail) K.M.detail(m, { pattern: 'floor', space: 'world', scale: 1, bump: 0.6, rough: 0.05, color: 0.035 });
+    floorMats[key] = m;
+    return m;
+  }
+
   function buildWorld(def, ctx, renderer) {
     var col = themeColors();
     var scene = new THREE.Scene();
-    scene.background = col.bg;
+    scene.background = backdrop(col);
     scene.environment = renderer._env;
-    scene.fog = new THREE.Fog(col.bg, 14, 30);
+    scene.fog = new THREE.Fog(col.bg, 16, 34);
 
-    var hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3a40, 0.22);
+    var hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3a40, 0.18);
     scene.add(hemi);
-    var key = new THREE.DirectionalLight(0xfff6ea, 2.1);
+    var key = new THREE.DirectionalLight(0xfff4e6, 2.3);
     var sz = def.shadow || 3;
     key.position.set(sz * 1.2, sz * 3, sz * 1.6);
     key.castShadow = true;
@@ -162,16 +366,20 @@
     key.shadow.camera.near = 0.1; key.shadow.camera.far = sz * 10;
     key.shadow.bias = -0.0004;
     key.shadow.normalBias = 0.02;
+    key.shadow.radius = 3;
     var tgt = v3((def.camera && def.camera.target) || [0, 0, 0]);
     key.target.position.copy(tgt);
     key.position.add(tgt);
     scene.add(key); scene.add(key.target);
-    var fill = new THREE.DirectionalLight(0xc8d8ff, 0.35);
+    var fill = new THREE.DirectionalLight(0xc8d8ff, 0.3);
     fill.position.set(-5, 3, -4);
     scene.add(fill);
+    var rim = new THREE.DirectionalLight(0xffffff, 0.55);
+    rim.position.set(-3, 4, -6).add(tgt); rim.target.position.copy(tgt);
+    scene.add(rim); scene.add(rim.target);
 
     if (def.ground !== false) {
-      var g = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ color: col.floor, roughness: 0.82, metalness: 0.0, envMapIntensity: 0.25 }));
+      var g = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), floorMaterial(col));
       g.rotation.x = -Math.PI / 2;
       g.receiveShadow = true;
       g.name = 'ground';
@@ -317,7 +525,7 @@
       if (cp) this.setSpherical(v3(cp.pos), v3(cp.target));
     }
     this.applyCamera();
-    this.renderer.render(this.world.scene, this.camera);
+    renderFrame(this.renderer, this.world.scene, this.camera, this.sph.radius);
     this.updateOverlay(t);
   };
 
@@ -463,7 +671,7 @@
     var cp = world.inst.cameraPath ? world.inst.cameraPath(tt) : null;
     camera.position.copy(v3((cp && cp.pos) || cam.pos || [4, 2.5, 5]));
     camera.lookAt(v3((cp && cp.target) || cam.target || [0, 0.5, 0]));
-    r.render(world.scene, camera);
+    renderFrame(r, world.scene, camera, camera.position.distanceTo(v3((cp && cp.target) || cam.target || [0, 0.5, 0])));
     var url = r.domElement.toDataURL('image/jpeg', 0.86);
     if (world.inst.dispose) try { world.inst.dispose(); } catch (e) { /* */ }
     disposeTree(world.scene);

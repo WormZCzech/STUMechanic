@@ -586,6 +586,8 @@
    *  opts {r: tyre radius, w: tyre width, rim: rim radius, spokes, bolts, rimMat, inner: true (dark backing)} */
   P.wheel = function (o) {
     o = o || {};
+    // use the selected car's real wheel model when it is loaded (pass procedural: true to force the generated one)
+    if (!o.procedural && K.modelWheel) { var mw = K.modelWheel(K.vehicle, o.r || 0.32); if (mw) return mw; }
     var r = o.r || 0.32, w = o.w || 0.225, rr = o.rim || r * 0.7, ns = o.spokes || 5, nb = o.bolts || 5;
     var g = new THREE.Group(); g.name = 'wheel';
     var mid = (rr + r) / 2;

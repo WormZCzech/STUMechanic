@@ -1,11 +1,13 @@
 /* STUMechanic service worker – offline cache. Bump VERSION when files change. */
-var VERSION = 'stu-v8';
+var VERSION = 'stu-v9';
 var FILES = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css', 'assets/icon.svg', 'assets/icon-192.png', 'assets/icon-512.png',
   'js/core.js', 'js/i18n.js', 'js/vehicles.js', 'js/app.js',
   'js/anim/lib.js', 'js/anim/lifting.js', 'js/anim/oil.js', 'js/anim/brakes.js', 'js/anim/timing.js', 'js/anim/body.js',
   'js/anim/bleed.js', 'js/anim/coolant.js', 'js/anim/plugs.js', 'js/anim/diag.js', 'js/anim/clutch.js', 'js/anim/drivetrain.js',
   'js/anim/lights.js', 'js/anim/exhaust.js', 'js/anim/steering.js',
+  'assets/cars/_shared.js', 'assets/cars/generic.js', 'assets/cars/mb-cl500-c216.js', 'assets/cars/volvo-xc60-b4.js', 'assets/cars/skoda-octavia-rs-tdi.js',
+  'assets/cars/toyota-gr-yaris.js', 'assets/cars/citroen-jumper-22hdi.js',
   'js/vendor/three.min.js', 'js/3d/engine.js', 'js/3d/parts.js', 'js/3d/cars.js',
   'js/3d/scenes/lifting.js', 'js/3d/scenes/oil.js', 'js/3d/scenes/brakes.js', 'js/3d/scenes/timing.js', 'js/3d/scenes/body.js', 'js/3d/scenes/bleed.js', 'js/3d/scenes/coolant.js', 'js/3d/scenes/plugs.js', 'js/3d/scenes/diag.js', 'js/3d/scenes/clutch.js', 'js/3d/scenes/drivetrain.js', 'js/3d/scenes/lights.js', 'js/3d/scenes/exhaust.js', 'js/3d/scenes/steering.js',
   'js/3d/scenes/battery.js', 'js/3d/scenes/tyres.js', 'js/3d/scenes/filters.js', 'js/3d/scenes/wipers.js', 'js/3d/scenes/fuses.js', 'js/3d/scenes/stk-check.js', 'js/3d/scenes/jumpstart-tow.js', 'js/3d/scenes/fuel-filter.js', 'js/3d/scenes/van-care.js', 'js/3d/scenes/struts-springs.js', 'js/3d/scenes/suspension-wear.js', 'js/3d/scenes/wheel-bearing.js', 'js/3d/scenes/aux-belt.js', 'js/3d/scenes/thermostat-pump.js', 'js/3d/scenes/egr-dpf.js', 'js/3d/scenes/injectors.js', 'js/3d/scenes/alternator-starter.js', 'js/3d/scenes/brake-lines.js', 'js/3d/scenes/alignment.js', 'js/3d/scenes/aircon.js', 'js/3d/scenes/gearbox-noise.js', 'js/3d/scenes/gearbox-7g.js', 'js/3d/scenes/air-suspension.js', 'js/3d/scenes/mhev-48v.js', 'js/3d/scenes/track-prep.js', 'js/3d/scenes/cv-boot.js', 'js/3d/scenes/turbo.js', 'js/3d/scenes/engine-mounts.js', 'js/3d/scenes/welding.js', 'js/3d/scenes/plastic-pdr.js', 'js/3d/scenes/head-gasket.js', 'js/3d/scenes/abc-hydraulics.js',

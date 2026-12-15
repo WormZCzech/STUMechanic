@@ -98,7 +98,7 @@
         var c = new THREE.Color(cssVar('--a-ground', '#252c3a')), hsl = {};
         c.getHSL(hsl);
         // light theme → mid-light concrete (so shadows read), dark theme → dark workshop floor
-        return c.setHSL(hsl.h, hsl.s * 0.35, hsl.l > 0.5 ? 0.44 : Math.max(0.1, hsl.l * 0.9));
+        return c.setHSL(hsl.h, hsl.s * 0.35, hsl.l > 0.5 ? 0.33 : Math.max(0.1, hsl.l * 0.9));
       })()
     };
   }
@@ -350,9 +350,10 @@
   function buildWorld(def, ctx, renderer) {
     var col = themeColors();
     var scene = new THREE.Scene();
-    scene.background = backdrop(col);
+    scene.background = col.bg;   // uniform backdrop: the fogged floor meets it without a visible horizon
     scene.environment = renderer._env;
-    scene.fog = new THREE.Fog(col.bg, 16, 34);
+    // fog is mixed after tone mapping / sRGB encoding in three r147 → give it the display-space colour so it meets the backdrop seamlessly
+    scene.fog = new THREE.Fog(col.bg.clone().convertLinearToSRGB(), 16, 34);
 
     var hemi = new THREE.HemisphereLight(0xdfe8ff, 0x3a3a40, 0.18);
     scene.add(hemi);
@@ -400,12 +401,12 @@
 
   function disposeTree(obj) {
     obj.traverse(function (o) {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry && !(o.geometry.userData && o.geometry.userData.shared)) o.geometry.dispose();
       if (o.material) {
         var mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach(function (m) {
           if (m.userData && m.userData.shared) return;
-          if (m.map && !m.userData.keepMap) m.map.dispose();
+          if (m.map && !m.userData.keepMap && !(m.map.userData && m.map.userData.keep)) m.map.dispose();
           m.dispose();
         });
       }
@@ -413,8 +414,11 @@
   }
 
   function makeCtx(vehicle) {
+    K.vehicle = vehicle;   // lets shared parts (e.g. K.P.wheel) pick the selected car's model
     return { t: S.t, vehicle: vehicle, lang: S.lang };
   }
+  /** Make sure the selected vehicle's car model is loaded before a scene is built. */
+  E.ensureAssets = function (vehicle, cb) { if (K.ensureCar) K.ensureCar(vehicle, cb); else cb(); };
 
   /* ---------------------------------------------------------------- viewer */
   var activeViewers = [];
@@ -614,6 +618,7 @@
   };
 
   Viewer.prototype.resetView = function () {
+    if (!this.world) return;   // model still loading
     this.userCam = false;
     this.setSpherical(this.home.pos, this.home.target);
     if (this.paused) this.frame(0);
@@ -649,7 +654,7 @@
   E.Viewer = Viewer;
   E.mount = function (box, id, vehicle, opts) {
     var v = new Viewer(box, id, opts);
-    v.mount(vehicle);
+    E.ensureAssets(vehicle, function () { if (!v.dead) v.mount(vehicle); });
     return v;
   };
   E.destroyAll = function () { activeViewers.slice().forEach(function (v) { v.destroy(); }); };
@@ -691,12 +696,14 @@
     setTimeout(function () {
       var job = snapQueue.shift();
       if (!job) { snapBusy = false; return; }
-      try {
-        if (!snapCache[job.key]) snapCache[job.key] = E.snapshot(job.id, job.vehicle, 480, 270);
-        if (job.img.isConnected) job.img.src = snapCache[job.key];
-      } catch (e) { console.error('thumbnail ' + job.id, e); }
-      snapBusy = false;
-      pump();
+      E.ensureAssets(job.vehicle, function () {
+        try {
+          if (!snapCache[job.key]) snapCache[job.key] = E.snapshot(job.id, job.vehicle, 480, 270);
+          if (job.img.isConnected) job.img.src = snapCache[job.key];
+        } catch (e) { console.error('thumbnail ' + job.id, e); }
+        snapBusy = false;
+        pump();
+      });
     }, 16);
   }
   E.clearThumbQueue = function () { snapQueue.length = 0; };

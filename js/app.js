@@ -513,7 +513,10 @@
     return '<h1>' + esc(ui('about')) + '</h1>' + callout({ level: 'warning', text: ui('disclaimer') }) +
       '<section class="section card"><h2>' + esc(ui('legend')) + '</h2><div class="legend">' +
       lv.map(function (l) { return callout({ level: l, text: ui(l + 'D') }); }).join('') +
-      '<div class="row" style="margin-top:6px">' + verifyBadge() + ' <span>' + esc(ui('verifyD')) + '</span></div></div></section>';
+      '<div class="row" style="margin-top:6px">' + verifyBadge() + ' <span>' + esc(ui('verifyD')) + '</span></div></div></section>' +
+      '<section class="section card"><h2>' + esc(ui('creditsTitle')) + '</h2>' + md(ui('creditsCars')) +
+      '<p><a href="https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5" target="_blank" rel="noopener">sketchfab.com – Generic passenger car pack</a> · ' +
+      '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p>' + md(ui('creditsThree')) + '</section>';
   }
 
   function viewNotFound() {

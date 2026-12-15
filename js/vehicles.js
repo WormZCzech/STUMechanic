@@ -139,7 +139,7 @@
     color: '#2f5fa8',
     facts: [
       { label: { cs: 'Generace', en: 'Generation' }, value: { cs: 'Jumper III (X250, od 2006) – technicky shodný s Fiat Ducato / Peugeot Boxer', en: 'Jumper III (X250, from 2006) – technically identical to Fiat Ducato / Peugeot Boxer' } },
-      { label: { cs: 'Karoserie', en: 'Body' }, value: { cs: 'Furgon; délka/výška (L1–L4 / H1–H3) neuvedena – 3D model je L2H2', en: 'Panel van; length/height (L1–L4 / H1–H3) not specified – 3D model is L2H2' }, verify: true },
+      { label: { cs: 'Karoserie', en: 'Body' }, value: { cs: 'Furgon; délka/výška (L1–L4 / H1–H3) neuvedena – 3D model je obecná dodávka', en: 'Panel van; length/height (L1–L4 / H1–H3) not specified – the 3D model is a generic van' }, verify: true },
       { label: { cs: 'Motor', en: 'Engine' }, value: { cs: '2.2 HDi (rodina Ford Duratorq „Puma“), 74 kW (100 k) nebo 88 kW (120 k) – zjistěte z ORV', en: '2.2 HDi (Ford Duratorq "Puma" family), 74 kW (100 hp) or 88 kW (120 hp) – check your registration papers' }, verify: true },
       { label: { cs: 'Převodovka', en: 'Transmission' }, value: { cs: '6st. manuál', en: '6-speed manual' } },
       { label: { cs: 'Pohon', en: 'Drive' }, value: { cs: 'Přední kola (FWD)', en: 'Front-wheel drive (FWD)' } },

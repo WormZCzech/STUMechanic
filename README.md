@@ -85,3 +85,13 @@ The full API is described at the top of `js/3d/engine.js`, and `js/3d/scenes/lif
 **2D fallback animation:** `STU.anim.register('<file>.<name>', { render(ctx) { return STU.animLib.svg(...) } })`. The conventions are described at the top of `js/anim/lib.js`.
 
 **Vehicle:** add `STU.registerVehicle({...})` in `js/vehicles.js`, then add overrides under `vehicles` in each tutorial.
+
+## Credits and licences
+
+- **Car models:** derived from the ["Generic passenger car pack"](https://sketchfab.com/3d-models/generic-passenger-car-pack-20f9af9b8a404d5cb022ac6fe87f21f5)
+  by **Comrade1280**, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changes: converted from FBX to a compact
+  format, scaled to each vehicle's real dimensions, repainted, and (for the van) rear windows blanked. They are generic body types,
+  not replicas of the real cars. The generated files are in `assets/cars/`; the raw pack is on the `models` branch.
+  Rebuild with `node tools/car-assets/build.js <pack dir> <three examples/js dir>`.
+- **3D rendering:** [three.js](https://threejs.org) r147, MIT (`js/vendor/THREE_LICENSE`).
+

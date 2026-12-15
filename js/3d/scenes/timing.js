@@ -14,15 +14,28 @@
   /** Hand-held scan tool with a canvas screen. draw(c2d, W, H, state). Returns group with userData.screen. */
   F3.scanTool = function (K, draw, state) {
     var g = new THREE.Group();
-    var body = K.mesh(K.G.rbox(0.2, 0.3, 0.04, 0.02), K.M.clone('plasticBlack', { color: 0x23262b }));
-    g.add(body);
-    var bump = K.mesh(K.G.rbox(0.214, 0.314, 0.03, 0.02), K.M.clone('toolYellow', { color: 0xe0a100 })); bump.position.z = -0.008; g.add(bump);
-    var bezel = K.mesh(K.G.rbox(0.17, 0.18, 0.008, 0.003), 'blackGloss'); bezel.position.set(0, 0.04, 0.022); g.add(bezel);
-    var screen = K.FX.canvasPanel(0.158, 0.168, draw, { state: state, px: 512 }); screen.position.set(0, 0.04, 0.0275); g.add(screen);
-    for (var i = 0; i < 3; i++) {
-      var b = K.mesh(K.G.cylZ(0.012, 0.008, 20), i === 1 ? 'hiOk' : 'plasticGrey'); b.position.set(-0.05 + i * 0.05, -0.1, 0.022); g.add(b);
+    var shell = K.M.clone('plasticBlack', { color: 0x202327, roughness: 0.5 }), boot = K.M.clone('gripRubber', { color: 0xd89a00, roughness: 0.8 });
+    // rubber protective boot (slightly larger, with grip ribs on both sides) + hard shell
+    var bump = K.mesh(K.G.rbox(0.218, 0.318, 0.034, 0.024), boot); bump.position.z = -0.006; g.add(bump);
+    var body = K.mesh(K.G.rbox(0.2, 0.3, 0.04, 0.018), shell); g.add(body);
+    [-1, 1].forEach(function (sd) {
+      for (var i = 0; i < 7; i++) { var rib = K.mesh(K.G.rbox(0.008, 0.016, 0.036, 0.003), boot); rib.position.set(sd * 0.108, -0.105 + i * 0.026, -0.004); g.add(rib); }
+    });
+    var bezel = K.mesh(K.G.rbox(0.176, 0.186, 0.008, 0.004), 'blackGloss'); bezel.position.set(0, 0.04, 0.0205); g.add(bezel);
+    var screen = K.FX.canvasPanel(0.158, 0.168, draw, { state: state, px: 512 }); screen.position.set(0, 0.04, 0.0252); g.add(screen);
+    // keypad: three function keys, a 4-way pad and OK / ESC
+    for (var i2 = 0; i2 < 3; i2++) {
+      var b = K.mesh(K.G.rbox(0.03, 0.012, 0.006, 0.003), K.M.clone('plasticGrey', { color: 0x8b929c })); b.position.set(-0.05 + i2 * 0.05, -0.068, 0.021); g.add(b);
     }
-    var cable = K.mesh(K.G.tube([[0, -0.15, 0], [0, -0.22, -0.02], [0.08, -0.3, -0.06], [0.2, -0.32, -0.1]], 0.006), 'rubber'); g.add(cable);
+    var pad = K.mesh(K.G.cylZ(0.026, 0.005, 32), K.M.clone('plasticGrey', { color: 0x8b929c })); pad.position.set(-0.045, -0.108, 0.0205); g.add(pad);
+    var padC = K.mesh(K.G.cylZ(0.009, 0.007, 20), 'blackGloss'); padC.position.set(-0.045, -0.108, 0.021); g.add(padC);
+    var ok = K.mesh(K.G.cylZ(0.012, 0.006, 24), 'hiOk'); ok.position.set(0.03, -0.1, 0.021); g.add(ok);
+    var esc = K.mesh(K.G.cylZ(0.012, 0.006, 24), K.M.clone('plasticGrey', { color: 0xb23a3a })); esc.position.set(0.065, -0.116, 0.021); g.add(esc);
+    var led = K.mesh(K.G.cylZ(0.003, 0.003, 10), 'hiOk'); led.position.set(0.078, 0.138, 0.021); g.add(led);
+    // cable with strain relief and OBD plug
+    var relief = K.mesh(K.G.revolve([[0, -0.03], [0.007, -0.03], [0.011, -0.005], [0.011, 0], [0, 0]], 16), 'rubber'); relief.position.set(0, -0.152, 0); g.add(relief);
+    var cable = K.mesh(K.G.tube([[0, -0.17, 0], [0, -0.22, -0.02], [0.08, -0.3, -0.06], [0.2, -0.32, -0.1]], 0.0055), 'rubber'); g.add(cable);
+    var plug = K.mesh(K.G.extrude([[-0.02, -0.008], [0.02, -0.008], [0.016, 0.008], [-0.016, 0.008]], 0.03, 0.002), shell); plug.rotation.y = PI / 2; plug.position.set(0.215, -0.32, -0.1); g.add(plug);
     g.userData.screen = screen;
     return g;
   };
@@ -64,38 +77,111 @@
   function isCam(id) { return id.indexOf('cam') === 0 || id === 'hp'; }
 
   /* ------------------------------------------------------- 3D parts */
+  function ringZ(K, r0, r1, depth, mat, seg) {
+    return K.mesh(K.G.latheZ([[r0, -depth / 2], [r1, -depth / 2], [r1, depth / 2], [r0, depth / 2], [r0, -depth / 2]], seg || 48), mat);
+  }
+  /** Toothed belt / chain sprocket: toothed rim, spoked web with real lightening holes, stepped hub, washer + bolt. */
   function sprocket(K, r, opts) {
     opts = opts || {};
     var g = new THREE.Group();
     var n = opts.teeth || Math.max(14, Math.round(2 * PI * r / 0.0095));
-    var gear = K.mesh(K.G.gear(n, r + 0.002, r - 0.0035, 0.024, 0), opts.mat || 'steel'); g.add(gear);
-    [-1, 1].forEach(function (s) { var fl = K.mesh(K.G.cylZ(r + 0.004, 0.0015, 48), 'steelDark'); fl.position.z = s * 0.0128; if (opts.flanges !== false) g.add(fl); });
-    var web = K.mesh(K.G.cylZ(r * 0.72, 0.026, 40), 'steelDark'); g.add(web);
-    var hub = K.mesh(K.G.cylZ(r * 0.32, 0.036, 32), 'steel'); hub.position.z = 0.006; g.add(hub);
-    var bolt = K.mesh(K.G.hex(Math.max(0.009, r * 0.16), 0.012), 'zinc'); bolt.rotation.x = PI / 2; bolt.position.z = 0.03; g.add(bolt);
-    var nh = r > 0.04 ? 4 : 3;
-    for (var i = 0; i < nh; i++) {
-      var a = PI / 4 + i * 2 * PI / nh;
-      var h = K.mesh(K.G.cylZ(r * 0.12, 0.028, 20), 'blackOxide'); h.position.set(Math.cos(a) * r * 0.52, Math.sin(a) * r * 0.52, 0.0005); g.add(h);
+    var big = r > 0.04, rimIn = big ? r * 0.8 : 0;
+    var gear = K.mesh(K.G.gear(n, r + 0.002, r - 0.0035, opts.chain ? 0.011 : 0.024, rimIn), opts.mat || 'steel'); g.add(gear);
+    if (opts.flanges !== false) [-1, 1].forEach(function (sd) { var fl = ringZ(K, r - 0.006, r + 0.0045, 0.0014, 'steelDark'); fl.position.z = sd * 0.0128; g.add(fl); });
+    var nh = big ? (r > 0.055 ? 5 : 4) : 0;
+    if (big) {
+      var sh = new THREE.Shape(); sh.absarc(0, 0, rimIn + 0.001, 0, PI * 2, false);
+      for (var i = 0; i < nh; i++) {
+        var a = PI / 2 + PI / nh + i * 2 * PI / nh, hp = new THREE.Path();
+        hp.absarc(Math.cos(a) * r * 0.54, Math.sin(a) * r * 0.54, r * 0.165, 0, PI * 2, true); sh.holes.push(hp);
+      }
+      var web = K.mesh(K.G.extrude(sh, 0.007, 0.0012, 20), 'steelDark'); web.position.z = opts.chain ? 0 : -0.004; g.add(web);
+      var boss = ringZ(K, 0, r * 0.36, 0.014, 'steelDark', 32); boss.position.z = 0.002; g.add(boss);
+    } else {
+      var solid = K.mesh(K.G.cylZ(r - 0.004, opts.chain ? 0.012 : 0.025, 32), 'steelDark'); g.add(solid);
+      var relief = ringZ(K, r * 0.45, r * 0.78, 0.003, 'blackOxide', 32); relief.position.z = (opts.chain ? 0.006 : 0.0125) - 0.0008; g.add(relief);
+    }
+    var hubR = Math.max(0.012, r * 0.3), zf = big ? 0.009 : (opts.chain ? 0.006 : 0.0125);
+    var hub = K.mesh(K.G.cylZ(hubR, 0.012, 28), 'steel'); hub.position.z = zf; g.add(hub);
+    var washer = K.mesh(K.G.cylZ(hubR * 0.78, 0.003, 24), 'zinc'); washer.position.z = zf + 0.0075; g.add(washer);
+    var bolt = K.mesh(K.G.hex(Math.max(0.008, hubR * 0.52), 0.009), 'blackOxide'); bolt.rotation.x = PI / 2; bolt.position.z = zf + 0.0135; g.add(bolt);
+    if (opts.phaser) { // variable valve timing unit on chain-driven cams
+      var ph = K.mesh(K.G.cylZ(r * 0.74, 0.03, 40), 'alu'); ph.position.z = 0.02; g.add(ph);
+      var cap = K.mesh(K.G.cylZ(r * 0.3, 0.008, 24), 'steel'); cap.position.z = 0.038; g.add(cap);
+      for (var j = 0; j < 4; j++) { var pa = PI / 4 + j * PI / 2; var pb = K.mesh(K.G.hex(0.0045, 0.004), 'blackOxide'); pb.rotation.x = PI / 2; pb.position.set(Math.cos(pa) * r * 0.55, Math.sin(pa) * r * 0.55, 0.037); g.add(pb); }
     }
     if (opts.mark !== false) {
-      var mk = K.mesh(K.G.box(0.006, 0.012, 0.004), 'hiDanger'); mk.position.set(0, (opts.markDown ? -1 : 1) * (r - 0.009), 0.0135); g.add(mk);
+      var mk = K.mesh(K.G.box(0.005, 0.011, 0.0012, 0), 'hiDanger'); mk.position.set(0, (opts.markDown ? -1 : 1) * (r - 0.0095), (opts.chain ? 0.0055 : 0.0135) + 0.0006); g.add(mk);
+      var notch = K.mesh(K.G.box(0.002, 0.006, 0.0014, 0), 'plasticWhite'); notch.position.set(0, (opts.markDown ? -1 : 1) * (r - 0.004), (opts.chain ? 0.0055 : 0.0135) + 0.0006); g.add(notch);
     }
     // locking hole (aligned with block hole at TDC)
-    var lh = K.mesh(K.G.cylZ(0.0055, 0.0275, 16), 'blackOxide'); lh.position.set(r * 0.45, -r * 0.2, 0.0005); g.add(lh);
-    g.userData.lockHole = lh.position.clone();
+    var lh = K.mesh(K.G.cylZ(0.0055, big ? 0.0085 : 0.026, 16), 'blackOxide'); lh.position.set(r * 0.45, -r * 0.2, big ? -0.0038 : 0.0006); g.add(lh);
+    g.userData.lockHole = lh.position.clone(); g.userData.lockHole.z = 0.0005;
     return g;
   }
+  /** Tensioner / idler roller: steel shell on a sealed ball bearing with centre bolt. */
   function smoothPulley(K, r, opts) {
     opts = opts || {};
     var g = new THREE.Group();
-    var p = K.mesh(K.G.latheZ([[r * 0.35, -0.013], [r + 0.002, -0.013], [r, -0.011], [r, 0.011], [r + 0.002, 0.013], [r * 0.35, 0.013]], 48), opts.mat || 'steel'); g.add(p);
-    var face = K.mesh(K.G.cylZ(r * 0.8, 0.02, 40), opts.faceMat || 'plasticBlack'); g.add(face);
-    var brg = K.mesh(K.G.cylZ(r * 0.32, 0.03, 24), 'steel'); g.add(brg);
-    var nut = K.mesh(K.G.hex(r * 0.18, 0.01), 'zinc'); nut.rotation.x = PI / 2; nut.position.z = 0.018; g.add(nut);
-    var dot = K.mesh(K.G.cylZ(r * 0.08, 0.004, 12), 'plasticWhite'); dot.position.set(0, r * 0.55, 0.011); g.add(dot);
+    var p = K.mesh(K.G.latheZ([[r * 0.66, -0.013], [r + 0.0015, -0.013], [r + 0.0015, -0.0115], [r, -0.0105], [r, 0.0105], [r + 0.0015, 0.0115], [r + 0.0015, 0.013], [r * 0.66, 0.013]], 48), opts.mat || 'steel'); g.add(p);
+    var seal = ringZ(K, r * 0.36, r * 0.68, 0.022, opts.faceMat || 'rubber', 40); g.add(seal);
+    var groove = ringZ(K, r * 0.5, r * 0.54, 0.0226, 'blackOxide', 40); g.add(groove);
+    var race = ringZ(K, r * 0.2, r * 0.38, 0.025, 'steel', 32); g.add(race);
+    var sleeve = K.mesh(K.G.cylZ(r * 0.2, 0.03, 20), 'steelDark'); g.add(sleeve);
+    var washer = K.mesh(K.G.cylZ(r * 0.3, 0.0025, 24), 'zinc'); washer.position.z = 0.0138; g.add(washer);
+    var nut = K.mesh(K.G.hex(r * 0.2, 0.008), 'zinc'); nut.rotation.x = PI / 2; nut.position.z = 0.019; g.add(nut);
+    var dot = K.mesh(K.G.cylZ(r * 0.06, 0.0015, 12), 'plasticWhite'); dot.position.set(0, r * 0.6, 0.0112); g.add(dot);
     return g;
   }
+
+  /** Engine seen from the timing end: block with ribs, sump with flange, cylinder head, cam cover with filler cap,
+   *  intake plenum and exhaust heat shield, and the inner timing cover the drive runs in front of.
+   *  o = { w, chain (cast alu timing case instead of black sheet cover), cx } – belt plane is z = 0. */
+  function engineFront(K, o) {
+    o = o || {};
+    var g = new THREE.Group(), w = o.w || 0.6, cx = o.cx || 0, zb = -0.27, dz = 0.42;
+    var coverMat = o.chain ? 'aluCast' : K.M.clone('plasticBlack', { color: 0x1b1d20, roughness: 0.62 });
+    // inner timing cover with raised sealing flange and its bolts
+    var plate = K.mesh(K.G.extrude(K.G.rrect(w, 0.5, 0.06), 0.022, 0.005), coverMat); plate.position.set(cx, 0.37, -0.043); g.add(plate);
+    var rimS = K.G.rrect(w, 0.5, 0.06); rimS.holes.push((function () { var h = K.G.rrect(w - 0.036, 0.464, 0.045); return new THREE.Path(h.getPoints(10).reverse()); })());
+    var rim = K.mesh(K.G.extrude(rimS, 0.012, 0.002), coverMat); rim.position.set(cx, 0.37, -0.028); g.add(rim);
+    var nb = 14;
+    for (var b = 0; b < nb; b++) {
+      var t = b / nb, per = 2 * (w + 0.5) - 0.16, d = t * per, bx, by, hw = w / 2 - 0.009, hh = 0.241;
+      if (d < w - 0.04) { bx = -w / 2 + 0.02 + d; by = hh; } else if (d < w - 0.04 + 0.46) { bx = hw; by = hh - 0.02 - (d - (w - 0.04)); }
+      else if (d < 2 * w - 0.08 + 0.46) { bx = hw - 0.02 - (d - (w - 0.04) - 0.46); by = -hh; } else { bx = -hw; by = -hh + 0.02 + (d - (2 * w - 0.08) - 0.46); }
+      var bb = K.mesh(K.G.hex(0.0055, 0.005), 'zinc'); bb.rotation.x = PI / 2; bb.position.set(cx + bx, 0.37 + by, -0.0195); g.add(bb);
+    }
+    // cylinder block with stiffening ribs + sump
+    var block = K.mesh(K.G.rbox(w + 0.02, 0.36, dz, 0.025), 'castIron'); block.position.set(cx, 0.33, zb); g.add(block);
+    [-1, 1].forEach(function (sd) {
+      for (var i = 0; i < 4; i++) { var rib = K.mesh(K.G.rbox(0.014, 0.3, 0.02, 0.005), 'castIron'); rib.position.set(cx + sd * (w / 2 + 0.012), 0.33, zb - 0.15 + i * 0.1); g.add(rib); }
+      var plugc = K.mesh(K.G.cylX(0.022, 0.006, 24), 'brass'); plugc.position.set(cx + sd * (w / 2 + 0.012), 0.3, zb + 0.0); g.add(plugc);
+    });
+    var flange = K.mesh(K.G.rbox(w + 0.04, 0.018, dz + 0.02, 0.006), 'aluCast'); flange.position.set(cx, 0.141, zb); g.add(flange);
+    var sump = K.mesh(K.G.extrude([[-w / 2, 0.13], [w / 2, 0.13], [w / 2 - 0.03, 0.035], [w / 2 - 0.1, 0.0], [-w / 2 + 0.1, 0.0], [-w / 2 + 0.03, 0.035]], dz - 0.02, 0.012), 'aluCast'); sump.position.set(cx, 0.004, zb); g.add(sump);
+    for (var sbi = 0; sbi < 6; sbi++) { var sb2 = K.mesh(K.G.hex(0.005, 0.005), 'zinc'); sb2.position.set(cx - w / 2 + 0.03 + sbi * (w - 0.06) / 5, 0.153, zb + dz / 2 + 0.003); g.add(sb2); }
+    var drain = K.mesh(K.G.hex(0.009, 0.008), 'zinc'); drain.rotation.z = PI / 2; drain.position.set(cx + w / 2 - 0.06, 0.03, zb + 0.1); g.add(drain);
+    // head, gasket line, cam cover with ribs and oil filler cap
+    var gasket = K.mesh(K.G.rbox(w, 0.004, dz - 0.005, 0.001), 'steel'); gasket.position.set(cx + 0.01, 0.513, zb); g.add(gasket);
+    var head = K.mesh(K.G.rbox(w - 0.04, 0.13, dz, 0.018), 'aluCast'); head.position.set(cx + 0.015, 0.58, zb); g.add(head);
+    var cover = K.mesh(K.G.extrude([[-w / 2 + 0.04, 0], [w / 2 - 0.04, 0], [w / 2 - 0.07, 0.065], [-w / 2 + 0.07, 0.065]], dz - 0.03, 0.016), 'plasticBlack'); cover.position.set(cx + 0.015, 0.648, zb); g.add(cover);
+    for (var cr = 0; cr < 5; cr++) { var crb = K.mesh(K.G.rbox(w - 0.2, 0.008, 0.012, 0.003), 'plasticBlack'); crb.position.set(cx + 0.015, 0.714, zb - 0.14 + cr * 0.07); g.add(crb); }
+    var neck = K.mesh(K.G.cyl(0.027, 0.02, 24), 'plasticBlack'); neck.position.set(cx - 0.12, 0.722, zb + 0.13); g.add(neck);
+    var cap = K.mesh(K.G.gear(14, 0.033, 0.029, 0.016, 0), 'toolYellow'); cap.rotation.x = PI / 2; cap.position.set(cx - 0.12, 0.74, zb + 0.13); g.add(cap);
+    // intake plenum + first runner (one side), exhaust manifold heat shield (other side), dipstick
+    var plen = K.mesh(K.G.cylZ(0.05, dz - 0.06, 24), 'plasticBlack'); plen.position.set(cx + w / 2 + 0.085, 0.62, zb); g.add(plen);
+    [0.14, 0.02, -0.1].forEach(function (rz) {
+      var run = K.mesh(K.G.tube([[cx + w / 2 - 0.03, 0.57, zb + rz], [cx + w / 2 + 0.04, 0.55, zb + rz], [cx + w / 2 + 0.085, 0.6, zb + rz]], 0.022, false, 16, 10), 'plasticBlack'); g.add(run);
+    });
+    var shield = K.mesh(K.G.extrude([[0, 0], [0.012, 0.0], [0.07, -0.09], [0.07, -0.2], [0.058, -0.2], [0.058, -0.095], [0, -0.012]], dz - 0.08, 0.003), 'alu'); shield.scale.x = -1; shield.position.set(cx - w / 2 + 0.03, 0.6, zb); g.add(shield);
+    var dipT = K.mesh(K.G.tube([[cx - w / 2 - 0.01, 0.2, zb + 0.16], [cx - w / 2 - 0.05, 0.45, zb + 0.17], [cx - w / 2 - 0.045, 0.66, zb + 0.17]], 0.005, false, 16, 8), 'steelDark'); g.add(dipT);
+    var dip = K.mesh(K.G.torus(0.014, 0.004, PI * 2, 20), 'toolYellow'); dip.position.set(cx - w / 2 - 0.045, 0.68, zb + 0.17); g.add(dip);
+    // engine mount bracket on the timing side (top right)
+    var br = K.mesh(K.G.extrude([[0, 0], [0.13, 0], [0.13, 0.03], [0.05, 0.08], [0, 0.08]], 0.07, 0.006), 'aluCast'); br.position.set(cx + w / 2 - 0.11, 0.655, -0.08); g.add(br);
+    return g;
+  }
+  F3.engineFront = engineFront;
 
   /** Belt as instanced back strip + teeth running along a closed path. */
   function makeBelt(K, path, opts) {
@@ -135,25 +221,27 @@
     var items = lay.map(function (it) {
       return { id: it.id, kind: it.kind, r: it.r * SC, x: (it.x - 270) * SC, y: (300 - it.y) * SC + Y0 };
     });
-    // engine block (front face) behind the drive
-    var plate = K.mesh(K.G.extrude(K.G.rrect(0.6, 0.5, 0.06), 0.03, 0.006), 'castIron'); plate.position.set(0.005, 0.37, -0.045); root.add(plate);
-    var block = K.mesh(K.G.rbox(0.62, 0.55, 0.42, 0.03), 'castIron'); block.position.set(0.005, 0.35, -0.27); root.add(block);
-    var head = K.mesh(K.G.rbox(0.56, 0.14, 0.42, 0.02), 'aluCast'); head.position.set(0.02, 0.62, -0.27); root.add(head);
-    var cover = K.mesh(K.G.rbox(0.54, 0.07, 0.38, 0.03), 'plasticBlack'); cover.position.set(0.02, 0.72, -0.27); root.add(cover);
-    var foot = K.mesh(K.G.rbox(0.5, 0.1, 0.3, 0.02), 'steelDark'); foot.position.set(0.0, 0.05, -0.27); root.add(foot);
-    for (var b = 0; b < 10; b++) {
-      var bb = K.mesh(K.G.hex(0.006, 0.006), 'zinc'); bb.rotation.x = PI / 2;
-      bb.position.set(-0.28 + (b % 5) * 0.14, b < 5 ? 0.14 : 0.6, -0.028); root.add(bb);
-    }
+    // engine (timing end) behind the drive
+    root.add(engineFront(K, { w: 0.6, cx: 0.005 }));
     items.forEach(function (it) {
       var pivot = new THREE.Group(); pivot.position.set(it.x, it.y, 0); root.add(pivot);
       var shaft = K.mesh(K.G.cylZ(Math.min(0.012, it.r * 0.3), 0.05, 16), 'steelDark'); shaft.position.z = -0.025; pivot.add(shaft);
+      // cast boss / seal housing the shaft comes out of
+      var bossB = K.mesh(K.G.revolve([[0, 0], [Math.max(0.02, it.r * 0.62), 0], [Math.max(0.017, it.r * 0.5), 0.014], [0, 0.014]], 28), it.id === 'pump' || it.kind === 'p' ? 'aluCast' : 'castIron');
+      bossB.rotation.x = PI / 2; bossB.position.z = -0.034; pivot.add(bossB);
+      if (it.id === 'pump') { // water pump body with outlet neck and three bolts
+        var pb = K.mesh(K.G.extrude(K.G.rrect(it.r * 2.5, it.r * 2.1, it.r * 0.5), 0.012, 0.003), 'aluCast'); pb.position.z = -0.028; pivot.add(pb);
+        [[-1, -0.8], [1, -0.8], [0, 0.95]].forEach(function (q) { var pbb = K.mesh(K.G.hex(0.0045, 0.004), 'zinc'); pbb.rotation.x = PI / 2; pbb.position.set(q[0] * it.r * 1.02, q[1] * it.r * 0.95, -0.02); pivot.add(pbb); });
+      }
       var spin = new THREE.Group(); pivot.add(spin);
       var obj = it.kind === 's' ? sprocket(K, it.r, { mark: it.id !== 'pump', markDown: it.id === 'crank' }) : smoothPulley(K, it.r);
       spin.add(obj);
       if (it.id === 'tens') {
-        var basePlate = K.mesh(K.G.extrude([[-0.03, -0.02], [0.03, -0.02], [0.035, 0.04], [-0.035, 0.04]], 0.006, 0.001), 'steelDark');
-        basePlate.position.z = -0.016; pivot.add(basePlate);
+        // tensioner back plate with locating tang, adjustment window and coil spring
+        var basePlate = K.mesh(K.G.extrude([[-0.028, -0.024], [0.028, -0.024], [0.034, 0.012], [0.014, 0.044], [-0.014, 0.044], [-0.034, 0.012]], 0.004, 0.001), 'zinc');
+        basePlate.position.z = -0.017; pivot.add(basePlate);
+        var tang = K.mesh(K.G.box(0.008, 0.014, 0.01), 'zinc'); tang.position.set(0, 0.046, -0.014); pivot.add(tang);
+        var spring = K.mesh(K.G.torus(it.r * 0.78, 0.0018, PI * 1.7, 28), 'steelDark'); spring.position.z = -0.0145; pivot.add(spring);
       }
       it.pivot = pivot; it.spin = spin; it.obj = obj;
     });
@@ -196,12 +284,12 @@
     opts = opts || {};
     var root = new THREE.Group();
     var cs = [{ x: 0, y: 0.18, r: 0.024 }, { x: 0.12, y: 0.52, r: 0.048 }, { x: -0.12, y: 0.52, r: 0.048 }]; // CCW: crank, right cam, left cam
-    var plate = K.mesh(K.G.extrude(K.G.rrect(0.46, 0.52, 0.06), 0.03, 0.006), 'castIron'); plate.position.set(0, 0.37, -0.045); root.add(plate);
-    var block = K.mesh(K.G.rbox(0.48, 0.56, 0.4, 0.03), 'castIron'); block.position.set(0, 0.36, -0.26); root.add(block);
+    root.add(engineFront(K, { w: 0.48, chain: true }));
     var spins = cs.map(function (c, i) {
+      var bossC = K.mesh(K.G.revolve([[0, 0], [c.r * 0.8, 0], [c.r * 0.66, 0.016], [0, 0.016]], 28), 'aluCast'); bossC.rotation.x = PI / 2; bossC.position.set(c.x, c.y, -0.034); root.add(bossC);
       var p = new THREE.Group(); p.position.set(c.x, c.y, 0); root.add(p);
       var sp = new THREE.Group(); p.add(sp);
-      sp.add(sprocket(K, c.r, { flanges: false, teeth: i === 0 ? 18 : 36, markDown: i === 0 }));
+      sp.add(sprocket(K, c.r, { flanges: false, chain: true, phaser: i > 0, teeth: i === 0 ? 18 : 36, markDown: i === 0 }));
       if (i > 0) { var ptr = K.mesh(new THREE.ConeGeometry(0.006, 0.014, 3), 'toolYellow'); ptr.rotation.z = PI; ptr.position.set(c.x, c.y + c.r + 0.018, -0.02); root.add(ptr); }
       return sp;
     });
@@ -215,7 +303,11 @@
     // guide rail (tight side: crank → right cam) and tensioner rail (slack side: left cam → crank)
     function railAlong(a, b, off) {
       var d = new THREE.Vector2(b.x - a.x, b.y - a.y), L = d.length(), ang = Math.atan2(d.y, d.x);
-      var m = K.mesh(K.G.rbox(L * 0.7, 0.012, 0.022, 0.004), K.M.clone('plasticBlack', { color: 0x2c2f33 }));
+      // curved plastic slipper on a pressed-steel carrier, pivot bolt at the lower end
+      var m = new THREE.Group(), Lr = L * 0.72;
+      var shoe = K.mesh(K.G.extrude([[-Lr / 2, -0.004], [-Lr / 2 + 0.01, -0.0065], [Lr / 2 - 0.01, -0.0065], [Lr / 2, -0.004], [Lr / 2 - 0.004, 0.003], [-Lr / 2 + 0.004, 0.003]], 0.02, 0.0015), K.M.clone('plasticBlack', { color: 0x3a2f22, roughness: 0.45 })); m.add(shoe);
+      var carrier = K.mesh(K.G.extrude([[-Lr / 2 - 0.012, 0.003], [Lr / 2 + 0.004, 0.003], [Lr / 2 - 0.02, 0.014], [-Lr / 2 + 0.01, 0.016], [-Lr / 2 - 0.012, 0.012]], 0.014, 0.0015), 'aluCast'); m.add(carrier);
+      var pv = K.mesh(K.G.hex(0.006, 0.006), 'zinc'); pv.rotation.x = PI / 2; pv.position.set(-Lr / 2 - 0.004, 0.009, 0.01); m.add(pv);
       var nx = Math.sin(ang), ny = -Math.cos(ang);
       m.position.set((a.x + b.x) / 2 + nx * off, (a.y + b.y) / 2 + ny * off, 0); m.rotation.z = ang;
       return m;
@@ -231,7 +323,10 @@
     var trailBase = trail.position.clone();
     var sd = new THREE.Vector2(slack[1].x - slack[0].x, slack[1].y - slack[0].y).normalize();
     var sn = new THREE.Vector2(sd.y, -sd.x);
-    var tensBody = K.mesh(K.G.rbox(0.05, 0.032, 0.03, 0.006), 'aluCast');
+    var tensBody = new THREE.Group();
+    tensBody.add(K.mesh(K.G.cylX(0.014, 0.05, 24), 'aluCast'));
+    var tFl = K.mesh(K.G.extrude(K.G.rrect(0.022, 0.06, 0.008), 0.006, 0.0015), 'aluCast'); tFl.rotation.y = PI / 2; tFl.position.x = 0.012; tensBody.add(tFl);
+    [-1, 1].forEach(function (q) { var tb = K.mesh(K.G.hex(0.005, 0.005), 'zinc'); tb.rotation.z = -PI / 2; tb.position.set(0.018, q * 0.022, 0); tensBody.add(tb); });
     var tmid = new THREE.Vector2((slack[0].x + slack[1].x) / 2, (slack[0].y + slack[1].y) / 2);
     tensBody.position.set(tmid.x + sn.x * 0.06, tmid.y + sn.y * 0.06, 0); tensBody.rotation.z = Math.atan2(sn.y, sn.x); root.add(tensBody);
     var plunger = K.mesh(K.G.cylX(0.007, 0.04, 16), 'chrome'); root.add(plunger);
@@ -344,7 +439,15 @@
       piston.add(pCut);
       for (var r = 0; r < 3; r++) { var ring = K.mesh(K.G.box(bore * 2 + 0.001, 0.0018, 0.003), 'blackOxide'); ring.position.y = -0.006 - r * 0.0055; piston.add(ring); }
       var pin = K.mesh(K.G.cylZ(0.009, 0.004, 20), 'steel'); pin.position.set(0, -0.035, 0.002); piston.add(pin);
-      var rod = K.mesh(K.G.box(0.018, 0.14, 0.004), 'steelDark'); root.add(rod);
+      // forged connecting rod: small end on the gudgeon pin (+0.07), I-beam shank, split big end with cap bolts (-0.07)
+      var rod = new THREE.Group(); root.add(rod);
+      var rodMat = K.M.clone('steelDark', { color: 0x8a8f96 });
+      rod.add(K.mesh(K.G.extrude([[-0.0065, 0.062], [0.0065, 0.062], [0.011, -0.05], [-0.011, -0.05]], 0.004, 0.0008), rodMat));
+      var web = K.mesh(K.G.extrude([[-0.003, 0.055], [0.003, 0.055], [0.006, -0.045], [-0.006, -0.045]], 0.0046, 0), 'blackOxide'); rod.add(web);
+      var se = K.mesh(K.G.cylZ(0.0125, 0.005, 24), rodMat); se.position.y = 0.07; rod.add(se);
+      var be = K.mesh(K.G.cylZ(0.024, 0.005, 32), rodMat); be.position.y = -0.07; rod.add(be);
+      var journal = K.mesh(K.G.cylZ(0.0175, 0.0056, 28), 'chrome'); journal.position.y = -0.07; rod.add(journal);
+      [-1, 1].forEach(function (q) { var cb = K.mesh(K.G.hex(0.0035, 0.008), 'blackOxide'); cb.position.set(q * 0.0215, -0.085, 0.001); rod.add(cb); var split = K.mesh(K.G.box(0.008, 0.0007, 0.0052, 0), 'blackOxide'); split.position.set(q * 0.021, -0.07, 0); rod.add(split); });
       // valves
       function valve(x, mat) {
         var v = new THREE.Group();
@@ -352,6 +455,8 @@
         var hd = K.mesh(K.G.lathe([[0, 0], [0.016, 0], [0.016, 0.002], [0.004, 0.014], [0, 0.014]], 32), mat); v.add(hd);
         var spr = K.mesh(K.G.tube((function () { var p = []; for (var k = 0; k <= 50; k++) { var a = k / 50 * PI * 2 * 6; p.push([Math.cos(a) * 0.011, 0.07 + k / 50 * 0.03, Math.sin(a) * 0.011]); } return p; })(), 0.0015, false, 200, 6), 'toolYellow');
         v.add(spr);
+        var retainer = K.mesh(K.G.revolve([[0, 0], [0.013, 0], [0.013, 0.002], [0.006, 0.006], [0, 0.006]], 20), 'steel'); retainer.position.y = 0.1; v.add(retainer);
+        var guide = K.mesh(K.G.cyl(0.006, 0.04, 14), 'brass'); guide.position.set(x, yh + 0.045, 0.002); guide.rotation.z = x < 0 ? -0.12 : 0.12; root.add(guide);
         v.position.set(x, yh, 0.003);
         root.add(v);
         return v;
@@ -428,7 +533,9 @@
   function lockPin(K) {
     var g = new THREE.Group();
     var rod = K.mesh(K.G.cylZ(0.005, 0.07, 16), 'chrome'); rod.position.z = 0.035; g.add(rod);
-    var grip = K.mesh(K.G.cylZ(0.011, 0.03, 20), 'toolYellow'); grip.position.z = 0.08; g.add(grip);
+    var grip = K.mesh(K.G.gear(22, 0.0115, 0.0105, 0.03, 0), 'toolYellow'); grip.position.z = 0.085; g.add(grip);
+    var collar = K.mesh(K.G.cylZ(0.008, 0.006, 18), 'steel'); collar.position.z = 0.067; g.add(collar);
+    var ring = K.mesh(K.G.torus(0.008, 0.0012, PI * 2, 18), 'steel'); ring.rotation.y = PI / 2; ring.position.z = 0.107; g.add(ring);
     return g;
   }
   function addLocks(ctx, K, rig) {
@@ -581,7 +688,11 @@
     build: function (ctx, K) {
       var T = K.T, root = new THREE.Group();
       var back = K.mesh(K.G.extrude(K.G.rrect(0.22, 0.2, 0.02), 0.02, 0.004), 'aluCast'); back.position.z = -0.035; root.add(back);
-      var base = K.mesh(K.G.cylZ(0.045, 0.006, 40), 'steelDark'); base.position.z = -0.022; root.add(base);
+      // cast ribs and a threaded stud on the engine face
+      [[-0.07, 0.3], [0.075, -0.25]].forEach(function (q) { var rb = K.mesh(K.G.rbox(0.012, 0.19, 0.012, 0.004), 'aluCast'); rb.position.set(q[0], 0, -0.024); rb.rotation.z = q[1]; root.add(rb); });
+      var bossT = K.mesh(K.G.revolve([[0, 0], [0.03, 0], [0.024, 0.006], [0, 0.006]], 32), 'aluCast'); bossT.rotation.x = PI / 2; bossT.position.z = -0.026; root.add(bossT);
+      var base = K.mesh(K.G.extrude((function () { var sh = new THREE.Shape(); sh.absarc(0, 0, 0.045, PI * 0.62, PI * 2.38, false); sh.lineTo(0.016, 0.062); sh.lineTo(-0.016, 0.062); sh.closePath(); var h = new THREE.Path(); h.moveTo(-0.006, 0.046); h.lineTo(-0.006, 0.058); h.lineTo(0.006, 0.058); h.lineTo(0.006, 0.046); h.closePath(); sh.holes.push(h); return sh; })(), 0.004, 0.0008, 24), 'zinc'); base.position.z = -0.021; root.add(base);
+      var springT = K.mesh(K.G.torus(0.036, 0.0022, PI * 1.75, 36), 'steelDark'); springT.position.z = -0.017; root.add(springT);
       // window (two marks) at the top of the base plate
       [-1, 1].forEach(function (s) { var m = K.mesh(K.G.box(0.002, 0.012, 0.003), 'hiOk'); m.position.set(s * 0.005, 0.052, -0.018); root.add(m); });
       var ecc = new THREE.Group(); root.add(ecc);
@@ -652,14 +763,31 @@
   /* ------------------------------------------------------- coolant: drain */
   function radiator(K, mat) {
     var g = new THREE.Group();
-    var core = K.mesh(K.G.box(0.62, 0.42, 0.03), 'aluCast'); g.add(core);
-    for (var i = 0; i < 34; i++) { var fin = K.mesh(K.G.box(0.003, 0.42, 0.032), 'alu'); fin.position.x = -0.3 + i * 0.0182; g.add(fin); }
-    [-1, 1].forEach(function (s) { var tank = K.mesh(K.G.rbox(0.05, 0.48, 0.05, 0.01), 'plasticBlack'); tank.position.x = s * 0.335; g.add(tank); });
-    var level = new THREE.Group(); var liq = K.mesh(K.G.box(0.03, 0.44, 0.03), K.M[mat]); liq.position.y = 0.22; level.add(liq);
+    var core = K.mesh(K.G.box(0.62, 0.42, 0.026), K.M.clone('alu', { color: 0x6f757c, roughness: 0.55 })); g.add(core);
+    // flat tubes (horizontal) with the fin pack reading as fine vertical lines
+    for (var i = 0; i < 40; i++) { var fin = K.mesh(K.G.box(0.0022, 0.42, 0.031, 0), 'alu'); fin.position.x = -0.304 + i * 0.0156; g.add(fin); }
+    for (var j = 0; j < 14; j++) { var tube = K.mesh(K.G.box(0.62, 0.0035, 0.033, 0), 'aluCast'); tube.position.y = -0.195 + j * 0.03; g.add(tube); }
+    [-1, 1].forEach(function (sd) {
+      var tank = K.mesh(K.G.rbox(0.05, 0.47, 0.055, 0.014), 'plasticBlack'); tank.position.x = sd * 0.335; g.add(tank);
+      var crimp = K.mesh(K.G.box(0.008, 0.45, 0.04), 'alu'); crimp.position.x = sd * 0.309; g.add(crimp);
+      for (var r = 0; r < 5; r++) { var rib = K.mesh(K.G.rbox(0.052, 0.006, 0.058, 0.002), 'plasticBlack'); rib.position.set(sd * 0.335, -0.16 + r * 0.08, 0); g.add(rib); }
+      [-1, 1].forEach(function (tb) { var pin = K.mesh(K.G.cyl(0.008, 0.03, 12), 'plasticBlack'); pin.position.set(sd * 0.335, tb * 0.248, 0); g.add(pin); var bush = K.mesh(K.G.cyl(0.016, 0.012, 16), 'rubber'); bush.position.set(sd * 0.335, tb * 0.25, 0); g.add(bush); });
+    });
+    // hose necks: upper inlet (left tank) and lower outlet (right tank) with hose + worm clamp
+    var neckIn = K.mesh(K.G.cylZ(0.017, 0.05, 20), 'plasticBlack'); neckIn.position.set(-0.335, 0.17, -0.045); g.add(neckIn);
+    var neckOut = K.mesh(K.G.cylZ(0.017, 0.05, 20), 'plasticBlack'); neckOut.position.set(0.335, 0.2, -0.045); g.add(neckOut);
+    var level = new THREE.Group(); var liq = K.mesh(K.G.box(0.03, 0.44, 0.03, 0), K.M[mat]); liq.position.y = 0.22; level.add(liq);
     level.position.set(0.335, -0.22, 0.03); g.add(level);
-    var win = K.mesh(K.G.box(0.034, 0.46, 0.002), K.M.glassClear); win.position.set(0.335, 0, 0.026); g.add(win);
-    var hose = K.mesh(K.G.tube([[0.335, 0.2, 0], [0.42, 0.24, 0], [0.5, 0.3, -0.05]], 0.018), 'rubber'); g.add(hose);
-    var plug = K.mesh(K.G.cyl(0.009, 0.02, 16), K.M.clone('plasticWhite', { color: 0x3a6fd8 })); plug.position.set(0.335, -0.255, 0.02); g.add(plug);
+    var win = K.mesh(K.G.box(0.034, 0.46, 0.002, 0), K.M.glassClear); win.position.set(0.335, 0, 0.026); g.add(win);
+    var hose = K.mesh(K.G.tube([[0.335, 0.2, -0.06], [0.36, 0.22, -0.12], [0.44, 0.27, -0.16], [0.5, 0.3, -0.2]], 0.019), 'rubber'); g.add(hose);
+    var clamp = K.mesh(K.G.torus(0.0205, 0.0022, PI * 2, 24), 'steel'); clamp.position.set(0.335, 0.2, -0.066); g.add(clamp);
+    var clampS = K.mesh(K.G.box(0.008, 0.008, 0.012), 'steel'); clampS.position.set(0.335, 0.223, -0.066); g.add(clampS);
+    // drain tap: threaded boss on the tank + wing plug
+    var boss = K.mesh(K.G.cyl(0.013, 0.014, 16), 'plasticBlack'); boss.position.set(0.335, -0.24, 0.02); g.add(boss);
+    var plug = new THREE.Group();
+    plug.add(K.mesh(K.G.cyl(0.008, 0.022, 16), K.M.clone('plasticWhite', { color: 0x3a6fd8 })));
+    var wing = K.mesh(K.G.rbox(0.034, 0.008, 0.006, 0.002), K.M.clone('plasticWhite', { color: 0x3a6fd8 })); wing.position.y = -0.012; plug.add(wing);
+    plug.position.set(0.335, -0.255, 0.02); g.add(plug);
     g.userData = { level: level, plug: plug };
     return g;
   }
@@ -698,13 +826,28 @@
     duration: 8, camera: { pos: [0.25, 0.42, 0.75], target: [0.05, 0.28, 0], fov: 36 }, shadow: 0.8, thumbT: 5,
     build: function (ctx, K) {
       var T = K.T, root = new THREE.Group(), mat = F3.coolantMat(K, ctx.vehicle);
-      var tank = K.mesh(K.G.rbox(0.16, 0.2, 0.1, 0.03), K.M.clone('plasticWhite', { transparent: true, opacity: 0.45 })); tank.position.set(0.14, 0.32, 0); root.add(tank);
+      var tankMat = K.M.clone('plasticWhite', { color: 0xe9e4d2, transparent: true, opacity: 0.45 });
+      var tank = K.mesh(K.G.rbox(0.16, 0.2, 0.1, 0.03), tankMat); tank.position.set(0.14, 0.32, 0); root.add(tank);
+      // moulding seam, filler neck with thread, mounting lug, outlet nipple and hose clamp
+      var seam = K.mesh(K.G.rbox(0.168, 0.008, 0.108, 0.003), K.M.clone('plasticWhite', { color: 0xe9e4d2, transparent: true, opacity: 0.7 })); seam.position.set(0.14, 0.33, 0); root.add(seam);
+      var neckT = K.mesh(K.G.cyl(0.026, 0.03, 28), K.M.clone('plasticWhite', { color: 0xe9e4d2 })); neckT.position.set(0.14, 0.428, 0); root.add(neckT);
+      var lug = K.mesh(K.G.rbox(0.03, 0.05, 0.012, 0.004), K.M.clone('plasticWhite', { color: 0xe9e4d2 })); lug.position.set(0.228, 0.36, -0.03); root.add(lug);
+      var nipple = K.mesh(K.G.cylX(0.012, 0.03, 16), K.M.clone('plasticWhite', { color: 0xe9e4d2 })); nipple.position.set(0.06, 0.24, 0); root.add(nipple);
+      [[0.105, 0.232], [-0.085, 0.208], [-0.155, 0.212]].forEach(function (q) { var cl = K.mesh(K.G.torus(0.0195, 0.002, PI * 2, 20), 'steel'); cl.rotation.y = PI / 2; cl.position.set(q[0], q[1], 0); root.add(cl); });
       var liq = new THREE.Group(); var lm = K.mesh(K.G.box(0.14, 0.17, 0.08), K.M[mat]); lm.position.y = 0.085; liq.add(lm); liq.position.set(0.14, 0.235, 0); root.add(liq);
       [[0.28, 'MAX'], [0.25, 'MIN']].forEach(function (m) { var l = K.mesh(K.G.box(0.05, 0.003, 0.002), 'plasticBlack'); l.position.set(0.17, m[0], 0.051); root.add(l); });
-      var cap = K.mesh(K.G.cyl(0.03, 0.025, 32), 'plasticBlack'); cap.position.set(0.14, 0.44, 0); root.add(cap);
+      var cap = new THREE.Group();
+      var capB = K.mesh(K.G.gear(18, 0.033, 0.0295, 0.024, 0), K.M.clone('plasticBlack', { color: 0x1c2a44 })); capB.rotation.x = PI / 2; cap.add(capB);
+      var capT = K.mesh(K.G.cyl(0.024, 0.004, 24), 'toolYellow'); capT.position.y = 0.013; cap.add(capT);
+      cap.position.set(0.14, 0.44, 0); root.add(cap);
       var hose = K.mesh(K.G.tube([[-0.25, 0.22, 0], [-0.1, 0.2, 0], [0.05, 0.24, 0], [0.12, 0.23, 0]], 0.018), 'rubber'); root.add(hose);
-      var housing = K.mesh(K.G.rbox(0.07, 0.05, 0.06, 0.01), 'aluCast'); housing.position.set(-0.12, 0.22, 0); root.add(housing);
-      var screw = K.mesh(K.G.hex(0.008, 0.012), 'plasticGrey'); screw.position.set(-0.12, 0.255, 0); root.add(screw);
+      // thermostat housing: cast body with flange, two bolts, and the bleed screw on top
+      var housing = new THREE.Group(); housing.position.set(-0.12, 0.22, 0); root.add(housing);
+      housing.add(K.mesh(K.G.cylX(0.03, 0.07, 28), 'aluCast'));
+      var hFl = K.mesh(K.G.extrude(K.G.rrect(0.07, 0.1, 0.02), 0.008, 0.002), 'aluCast'); hFl.rotation.y = PI / 2; hFl.position.x = -0.036; housing.add(hFl);
+      [-1, 1].forEach(function (q) { var hb = K.mesh(K.G.hex(0.006, 0.005), 'zinc'); hb.rotation.z = PI / 2; hb.position.set(-0.03, q * 0.037, 0); housing.add(hb); });
+      var hBoss = K.mesh(K.G.cyl(0.011, 0.012, 16), 'aluCast'); hBoss.position.y = 0.03; housing.add(hBoss);
+      var screw = K.mesh(K.G.hex(0.008, 0.012), 'brass'); screw.position.set(-0.12, 0.255, 0); root.add(screw);
       var bubbles = [];
       for (var i = 0; i < 8; i++) { var b = K.mesh(K.G.sphere(0.004, 8), K.M.clone('glassClear', { opacity: 0.7 })); b.userData.o = i / 8; root.add(b); bubbles.push(b); }
       var bottle = K.P.oilCan(0x3a6fd8); bottle.position.set(0.27, 0.5, 0.0); bottle.rotation.z = 2.0; bottle.scale.setScalar(0.45); root.add(bottle);
@@ -745,20 +888,39 @@
       var T = K.T, root = new THREE.Group();
       var paint = K.M.carPaint(K.carSpec(ctx.vehicle).paint);
       [-1, 1].forEach(function (s) {
-        var wing = K.mesh(K.G.rbox(1.0, 0.08, 0.22, 0.03), paint); wing.position.set(0, 0.95, s * 0.75); root.add(wing);
-        var inner = K.mesh(K.G.box(1.0, 0.5, 0.02), 'blackOxide'); inner.position.set(0, 0.68, s * 0.64); root.add(inner);
+        // wing top with rolled edge + channel, inner wing, suspension strut tower with top mount
+        var wing = K.mesh(K.G.extrude([[-0.11, 0], [0.11, 0], [0.11, 0.05], [0.07, 0.085], [-0.06, 0.085], [-0.11, 0.06]], 1.0, 0.012), paint); wing.rotation.y = PI / 2; wing.scale.x = s; wing.position.set(0, 0.905, s * 0.75); root.add(wing);
+        var inner = K.mesh(K.G.rbox(1.0, 0.5, 0.02, 0.006), K.M.clone('plasticBlack', { color: 0x16181b })); inner.position.set(0, 0.68, s * 0.64); root.add(inner);
+        var tower = K.mesh(K.G.revolve([[0, 0], [0.11, 0], [0.085, 0.09], [0, 0.09]], 28), K.M.clone('plasticBlack', { color: 0x16181b })); tower.position.set(-0.28, 0.84, s * 0.56); root.add(tower);
+        var capS = K.mesh(K.G.cyl(0.035, 0.02, 20), 'rubber'); capS.position.set(-0.28, 0.94, s * 0.56); root.add(capS);
+        for (var q = 0; q < 3; q++) { var nb = K.mesh(K.G.hex(0.007, 0.006), 'zinc'); nb.position.set(-0.28 + Math.cos(q * 2.1) * 0.06, 0.933, s * 0.56 + Math.sin(q * 2.1) * 0.06); root.add(nb); }
       });
+      var slam = K.mesh(K.G.rbox(0.07, 0.05, 1.5, 0.012), K.M.clone('plasticBlack', { color: 0x16181b })); slam.position.set(0.5, 0.9, 0); root.add(slam);
+      var bulk = K.mesh(K.G.rbox(0.03, 0.5, 1.28, 0.008), K.M.clone('plasticBlack', { color: 0x16181b })); bulk.position.set(-0.5, 0.7, 0); root.add(bulk);
       var eng = K.P.engine({ cyl: 4 }); eng.rotation.y = PI / 2; eng.position.set(0, 0.28, 0); root.add(eng);
       var bar = new THREE.Group();
-      var beam = K.mesh(K.G.box(0.08, 0.08, 1.75), 'toolYellow'); bar.add(beam);
-      [-1, 1].forEach(function (s) { var foot = K.mesh(K.G.rbox(0.16, 0.06, 0.12, 0.01), 'rubber'); foot.position.set(0, -0.07, s * 0.75); bar.add(foot); });
-      var spindle = K.mesh(K.G.cyl(0.012, 0.25, 16), 'chrome'); spindle.position.set(0, -0.12, 0.25); bar.add(spindle);
-      var hook = K.mesh(K.G.torus(0.025, 0.006, PI * 1.5, 16), 'steelDark'); hook.position.set(0, -0.26, 0.25); bar.add(hook);
-      var chain = K.mesh(K.G.cyl(0.004, 0.08, 6), 'steel'); chain.position.set(0, -0.3, 0.25); bar.add(chain);
+      // box-section beam with end caps, adjustable feet on screw legs, sliding carriage with crank spindle, hook and chain
+      var beam = K.mesh(K.G.rbox(0.07, 0.07, 1.75, 0.008), 'toolYellow'); bar.add(beam);
+      [-1, 1].forEach(function (s) {
+        var capE = K.mesh(K.G.rbox(0.074, 0.074, 0.012, 0.004), 'plasticBlack'); capE.position.z = s * 0.878; bar.add(capE);
+        var leg = K.mesh(K.G.cyl(0.011, 0.1, 14), 'zinc'); leg.position.set(0, -0.06, s * 0.75); bar.add(leg);
+        var clampL = K.mesh(K.G.rbox(0.09, 0.03, 0.06, 0.006), 'steelDark'); clampL.position.set(0, 0.0, s * 0.75); bar.add(clampL);
+        var foot = K.mesh(K.G.rbox(0.16, 0.03, 0.11, 0.01), 'rubber'); foot.position.set(0, -0.105, s * 0.75); bar.add(foot);
+        var footP = K.mesh(K.G.rbox(0.15, 0.008, 0.1, 0.003), 'steelDark'); footP.position.set(0, -0.088, s * 0.75); bar.add(footP);
+      });
+      var carriage = K.mesh(K.G.rbox(0.1, 0.09, 0.08, 0.008), 'steelDark'); carriage.position.set(0, 0, 0.25); bar.add(carriage);
+      var spindle = K.mesh(K.G.cyl(0.009, 0.34, 14), 'zinc'); spindle.position.set(0, -0.09, 0.25); bar.add(spindle);
+      var crankH = K.mesh(K.G.cylX(0.006, 0.12, 10), 'chrome'); crankH.position.set(0, 0.085, 0.25); bar.add(crankH);
+      var hook = K.mesh(K.G.torus(0.022, 0.006, PI * 1.5, 16), 'steelDark'); hook.position.set(0, -0.28, 0.25); bar.add(hook);
+      for (var ci = 0; ci < 4; ci++) { var link = K.mesh(K.G.torus(0.011, 0.003, PI * 2, 12), 'steel'); link.scale.y = 1.5; link.rotation.y = ci % 2 ? PI / 2 : 0; link.position.set(0, -0.315 - ci * 0.024, 0.25); bar.add(link); }
+      var chain = new THREE.Group(); bar.add(chain);
       root.add(bar);
       var mount = new THREE.Group();
-      var br = K.mesh(K.G.rbox(0.2, 0.08, 0.16, 0.015), 'aluCast'); mount.add(br);
-      var rub = K.mesh(K.G.cyl(0.05, 0.06, 24), 'rubber'); rub.position.set(-0.05, -0.02, 0); mount.add(rub);
+      // cast engine-mount bracket (arm to the engine) on a rubber hydro mount in its pressed-steel cup
+      var br = K.mesh(K.G.extrude([[-0.11, -0.02], [0.1, -0.02], [0.1, 0.035], [0.03, 0.04], [-0.03, 0.025], [-0.11, 0.025]], 0.15, 0.01), 'aluCast'); mount.add(br);
+      [-0.04, 0.04].forEach(function (q) { var rb = K.mesh(K.G.rbox(0.19, 0.012, 0.012, 0.004), 'aluCast'); rb.position.set(-0.005, 0.034, q); mount.add(rb); });
+      var cup = K.mesh(K.G.revolve([[0, -0.085], [0.06, -0.085], [0.064, -0.03], [0.056, -0.022], [0, -0.022]], 28), 'steelDark'); cup.position.set(-0.05, 0, 0); mount.add(cup);
+      var rub = K.mesh(K.G.revolve([[0, -0.06], [0.05, -0.06], [0.044, -0.02], [0.02, 0.0], [0, 0.0]], 24, true), 'rubber'); rub.position.set(-0.05, -0.005, 0); mount.add(rub);
       var bolts = [];
       [[-0.06, 0.04], [0.04, 0.05], [0.07, -0.04]].forEach(function (p) {
         var b = K.P.bolt({ r: 0.006, len: 0.03, mat: 'blackOxide' }); b.position.set(p[0], 0.042, p[1]); mount.add(b); bolts.push(b);

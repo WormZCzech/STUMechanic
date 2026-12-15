@@ -6,42 +6,126 @@
   var V = function (cs, en) { return { cs: cs, en: en }; };
   var TOOL = { 'generic': 'OBD', 'mb-cl500-c216': 'XENTRY', 'volvo-xc60-b4': 'VIDA', 'skoda-octavia-rs-tdi': 'VCDS', 'toyota-gr-yaris': 'Techstream', 'citroen-jumper-22hdi': 'Diagbox' };
 
-  /** Turbo wheel (compressor or turbine) with n blades, axis X. */
-  function wheel(K, r, n, mat, damaged) {
-    var g = new THREE.Group();
-    var hub = K.mesh(K.G.lathe([[0.004, -0.02], [r * 0.45, -0.018], [r * 0.3, 0.01], [0.006, 0.022]], 24), mat); hub.rotation.z = -PI / 2; g.add(hub);
-    for (var i = 0; i < n; i++) {
-      var b = K.mesh(K.G.box(0.034, r * 0.6, 0.0025), mat);
-      var a = i / n * PI * 2;
-      var pivot = new THREE.Group(); pivot.rotation.x = a;
-      b.position.set(0, r * 0.62, 0); b.rotation.y = 0.45;
-      if (damaged && i === 2) { b.scale.y = 0.6; b.position.y = r * 0.48; }
-      pivot.add(b); g.add(pivot);
+  /** Radial turbo wheel (compressor or turbine), axis X, inducer facing +X (dir = 1) or -X (dir = -1).
+   *  Real geometry: curved hub + thin back-swept blades between the hub line and the shroud line.
+   *  o { rHub, rTip (blade tip radius at the nose), rOut (max radius), len, n, splitter, mat, sweep, damaged } */
+  function wheel(K, o) {
+    var g = new THREE.Group(), dir = o.dir || 1, len = o.len, n = o.n, M = 14;
+    function hub(sv) { return [o.rHub + (o.rOut * 0.94 - o.rHub) * Math.pow(sv, 2.3), (len / 2 - sv * len * 0.86)]; }   // [r, x]
+    function tip(sv) { return [o.rTip + (o.rOut - o.rTip) * Math.pow(sv, 1.7), (len / 2 - sv * len * 0.6)]; }
+    var prof = [[0.0035, len / 2 + 0.004], [o.rHub * 0.9, len / 2 + 0.002]];
+    for (var i = 0; i <= 12; i++) { var h = hub(i / 12); prof.push([h[0], h[1]]); }
+    prof.push([o.rOut * 0.97, hub(1)[1] - 0.0015], [o.rOut * 0.6, hub(1)[1] - 0.004], [0.006, hub(1)[1] - 0.004]);
+    var hubM = K.mesh(K.G.lathe(prof.map(function (q) { return [q[0], q[1] * dir]; }), 40), o.mat); hubM.rotation.z = -PI / 2; g.add(hubM);
+    var pos = [], idx = [];
+    for (var bI = 0; bI < n * (o.splitter ? 2 : 1); bI++) {
+      var split = o.splitter && (bI % 2 === 1), s0 = split ? 0.38 : 0, th0 = bI / (n * (o.splitter ? 2 : 1)) * PI * 2, base = pos.length / 3;
+      for (var k = 0; k <= M; k++) {
+        var sv = s0 + (1 - s0) * k / M, hh = hub(sv), tt = tip(sv);
+        if (o.damaged && bI === 2 && sv < 0.55) tt = [hh[0] + (tt[0] - hh[0]) * (0.35 + 0.5 * sv), tt[1]];
+        var th = th0 + (o.sweep || 0.9) * sv, thT = th + 0.16 * (1 - sv);
+        pos.push(hh[1] * dir, hh[0] * 0.98 * Math.cos(th), hh[0] * 0.98 * Math.sin(th));
+        pos.push(tt[1] * dir, tt[0] * Math.cos(thT), tt[0] * Math.sin(thT));
+        if (k < M) idx.push(base + k * 2, base + k * 2 + 1, base + k * 2 + 2, base + k * 2 + 1, base + k * 2 + 3, base + k * 2 + 2);
+      }
     }
+    var bg = new THREE.BufferGeometry();
+    bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setIndex(idx); bg.computeVertexNormals();
+    var bm = (typeof o.mat === 'string' ? K.M[o.mat] : o.mat).clone(); bm.side = THREE.DoubleSide;
+    g.add(new THREE.Mesh(bg, bm));
     return g;
   }
 
-  /** Turbocharger, shaft axis = X (compressor at +X, turbine at -X). Housings semi-transparent so wheels show. */
+  /** Scroll (volute) of a turbo housing around the X axis: a tube whose radius grows around the wheel and leaves
+   *  tangentially. o { R0, R1 (centre-line radius start/end), r0, r1 (tube radius), a0, a1 (rad), out (tangent length), seg } */
+  function volute(K, o, mat) {
+    var N = o.seg || 56, Mr = 18, pos = [], nrm = [], idx = [], extra = 8;
+    function ring(c, er, r) {
+      for (var j = 0; j <= Mr; j++) {
+        var ph = j / Mr * PI * 2, cy = Math.cos(ph), sx = Math.sin(ph);
+        var nx = sx, ny = er[1] * cy, nz = er[2] * cy;
+        pos.push(c[0] + nx * r, c[1] + ny * r, c[2] + nz * r); nrm.push(nx, ny, nz);
+      }
+    }
+    for (var i = 0; i <= N + extra; i++) {
+      var k = Math.min(1, i / N), th = o.a0 + (o.a1 - o.a0) * k, R = o.R0 + (o.R1 - o.R0) * k, r = o.r0 + (o.r1 - o.r0) * Math.pow(k, 0.8);
+      var er = [0, Math.cos(th), Math.sin(th)], c = [0, er[1] * R, er[2] * R];
+      if (i === 0) r *= 0.05;
+      if (i > N) { var d = (i - N) / extra * o.out; c = [0, c[1] - Math.sin(th) * d, c[2] + Math.cos(th) * d]; }
+      ring(c, er, r);
+    }
+    for (var a = 0; a < N + extra; a++) for (var j2 = 0; j2 < Mr; j2++) {
+      var p0 = a * (Mr + 1) + j2, p1 = p0 + 1, p2 = p0 + Mr + 1, p3 = p2 + 1;
+      idx.push(p0, p2, p1, p1, p2, p3);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); g.setIndex(idx);
+    var th1 = o.a1, R1 = o.R1;
+    var end = new THREE.Vector3(0, Math.cos(th1) * R1 - Math.sin(th1) * o.out, Math.sin(th1) * R1 + Math.cos(th1) * o.out);
+    var dirV = new THREE.Vector3(0, -Math.sin(th1), Math.cos(th1));
+    return { mesh: new THREE.Mesh(g, mat), end: end, dir: dirV };
+  }
+  function ringX(K, pts, mat, seg) { var m = K.mesh(K.G.revolve(pts, seg || 40), mat); m.rotation.z = -PI / 2; return m; }  // profile [r, x] around X
+
+  /** Turbocharger, shaft axis = X (compressor at +X, turbine at -X). Housings are see-through unless opts.solid. */
   function turbo(K, opts) {
     opts = opts || {};
-    var H = S.n5, g = new THREE.Group();
-    var chra = K.mesh(K.G.cylX(0.04, 0.07, 28), 'castIron'); g.add(chra);
-    var comp = K.mesh(K.G.torus(0.055, 0.032, PI * 2, 40), K.M.clone('aluCast', { transparent: true, opacity: opts.solid ? 1 : 0.35 })); comp.rotation.y = PI / 2; comp.position.x = 0.07; g.add(comp);
-    var compIn = K.mesh(K.G.cylX(0.035, 0.05, 28), K.M.clone('aluCast', { transparent: true, opacity: opts.solid ? 1 : 0.35, side: THREE.DoubleSide })); compIn.position.x = 0.11; g.add(compIn);
-    var compOut = H.pipe(K, [[0.07, 0.055, 0.03], [0.07, 0.09, 0.08], [0.07, 0.1, 0.13]], 0.022, K.M.clone('aluCast', { transparent: true, opacity: opts.solid ? 1 : 0.6 })); g.add(compOut);
-    var turb = K.mesh(K.G.torus(0.05, 0.03, PI * 2, 40), K.M.clone('castIron', { transparent: true, opacity: opts.solid ? 1 : 0.4, color: 0x7a5a48 })); turb.rotation.y = PI / 2; turb.position.x = -0.07; g.add(turb);
-    var flange = K.mesh(K.G.rbox(0.02, 0.08, 0.1, 0.008), 'castIron'); flange.position.set(-0.07, -0.06, 0.03); g.add(flange);
-    var cw = wheel(K, 0.045, 10, 'alu', opts.damaged); cw.position.x = 0.075; g.add(cw);
-    var tw = wheel(K, 0.04, 11, K.M.clone('steelDark', { color: 0x5a4b42 })); tw.position.x = -0.07; g.add(tw);
-    var shaft = K.mesh(K.G.cylX(0.005, 0.16, 12), 'steel'); g.add(shaft);
-    var nut = K.mesh(K.G.hex(0.006, 0.01), 'steel'); nut.rotation.z = PI / 2; nut.position.x = 0.105; g.add(nut);
-    // oil feed (top) and drain (bottom)
+    var H = S.n5, g = new THREE.Group(), solid = !!opts.solid;
+    function shell(name, over, op) {
+      var m = K.M.clone(name, Object.assign({ side: THREE.DoubleSide }, over || {}));
+      if (!solid) { m.transparent = true; m.opacity = op; m.depthWrite = false; }
+      return m;
+    }
+    var alu = shell('aluCast', { color: 0xbfc4ca }, 0.3), iron = shell('castIron', { color: 0x6e5a4e }, 0.36);
+    // --- centre housing (CHRA): bearing housing with flanges, oil feed boss on top, drain flange below
+    g.add(ringX(K, [[0, -0.034], [0.047, -0.034], [0.047, -0.027], [0.033, -0.021], [0.029, -0.012], [0.029, 0.012], [0.036, 0.02], [0.052, 0.022], [0.052, 0.03], [0, 0.03]], 'castIron'));
+    var boss = K.mesh(K.G.cyl(0.011, 0.014, 20), 'castIron'); boss.position.set(0, 0.033, 0); g.add(boss);
+    var dfl = K.mesh(K.G.rbox(0.05, 0.008, 0.026, 0.003), 'castIron'); dfl.position.set(0, -0.034, 0); g.add(dfl);
+    [-1, 1].forEach(function (sd) { var b = K.mesh(K.G.hex(0.0045, 0.004), 'zinc'); b.position.set(sd * 0.018, -0.04, 0); g.add(b); });
+    for (var cb = 0; cb < 6; cb++) { var ca = cb / 6 * PI * 2 + 0.4; var bolt = K.mesh(K.G.hex(0.0042, 0.004), 'zinc'); bolt.rotation.z = PI / 2; bolt.position.set(0.032, Math.cos(ca) * 0.044, Math.sin(ca) * 0.044); g.add(bolt); }
+    // --- compressor housing (cast aluminium): back plate, scroll, inlet with hose bead, discharge with bead
+    var cx = 0.072;
+    var back = ringX(K, [[0, 0.03], [0.074, 0.03], [0.076, 0.036], [0.05, 0.04], [0, 0.04]], alu); g.add(back);
+    var cv = volute(K, { R0: 0.058, R1: 0.068, r0: 0.01, r1: 0.024, a0: PI * 0.45, a1: PI * 0.45 + PI * 1.92, out: 0.075 }, alu); cv.mesh.position.x = cx - 0.006; g.add(cv.mesh);
+    var face = ringX(K, [[0.05, cx - 0.03], [0.058, cx - 0.004], [0.05, cx + 0.012], [0.04, cx + 0.02], [0.036, cx + 0.03], [0.036, cx + 0.058], [0.0385, cx + 0.06], [0.0385, cx + 0.064], [0.036, cx + 0.066], [0.032, cx + 0.066], [0.031, cx + 0.03]], alu, 44); g.add(face);
+    var bead = K.mesh(K.G.torus(0.0245, 0.0022, PI * 2, 24), alu); bead.position.copy(cv.end).add(new THREE.Vector3(cx - 0.006, 0, 0)).addScaledVector(cv.dir, -0.008);
+    bead.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), cv.dir); g.add(bead);
+    // --- turbine housing (heat-tinted cast iron): scroll, inlet flange with studs, outlet with V-band flange
+    var tx = -0.07;
+    var tv = volute(K, { R0: 0.054, R1: 0.066, r0: 0.012, r1: 0.027, a0: -PI * 0.35, a1: -PI * 0.35 + PI * 1.9, out: 0.05 }, iron); tv.mesh.position.x = tx; g.add(tv.mesh);
+    g.add(ringX(K, [[0.047, -0.034], [0.056, tx + 0.012], [0.05, tx - 0.02], [0.04, tx - 0.03], [0.036, tx - 0.05], [0.046, tx - 0.05], [0.046, tx - 0.056], [0.031, tx - 0.056], [0.031, tx - 0.03], [0.04, tx - 0.012]], iron, 44));
+    var fl = new THREE.Group();
+    fl.add(K.mesh(K.G.rbox(0.078, 0.09, 0.012, 0.004), solid ? 'castIron' : iron));
+    [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(function (c) {
+      var st = K.mesh(K.G.cylZ(0.004, 0.022, 10), 'steelDark'); st.position.set(c[0] * 0.03, c[1] * 0.036, 0.012); fl.add(st);
+      var nt = K.mesh(K.G.hex(0.0062, 0.006), 'copper'); nt.rotation.x = PI / 2; nt.position.set(c[0] * 0.03, c[1] * 0.036, 0.011); fl.add(nt);
+    });
+    fl.position.copy(tv.end).add(new THREE.Vector3(tx, 0, 0)); fl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), tv.dir); g.add(fl);
+    // --- rotating group
+    var cw = wheel(K, { rHub: 0.009, rTip: 0.031, rOut: 0.046, len: 0.044, n: 6, splitter: true, mat: 'alu', sweep: 0.85, damaged: opts.damaged, dir: 1 }); cw.position.x = 0.075; g.add(cw);
+    var tw = wheel(K, { rHub: 0.01, rTip: 0.029, rOut: 0.043, len: 0.04, n: 10, mat: K.M.clone('steelDark', { color: 0x5d4c40, roughness: 0.5 }), sweep: -0.5, dir: -1 }); tw.position.x = -0.07; g.add(tw);
+    var shaft = K.mesh(K.G.cylX(0.005, 0.17, 14), 'steel'); g.add(shaft);
+    var nut = K.mesh(K.G.hex(0.0062, 0.007), 'steel'); nut.rotation.z = PI / 2; nut.position.x = 0.105; g.add(nut);
+    // --- oil feed (steel pipe + banjo) and gravity drain (large pipe with flange)
     var feed = H.pipe(K, [[0, 0.04, 0], [0, 0.1, 0], [0.05, 0.18, -0.05], [0.15, 0.22, -0.1]], 0.004, 'steel'); g.add(feed);
-    var banjo = K.mesh(K.G.cyl(0.009, 0.014, 16), 'zinc'); banjo.position.set(0, 0.046, 0); g.add(banjo);
-    var drain = H.pipe(K, [[0, -0.04, 0], [0, -0.1, 0], [0.02, -0.2, 0.02]], 0.01, 'rubber'); g.add(drain);
-    var vgt = null;
-    if (opts.vgt) { vgt = K.mesh(K.G.rbox(0.05, 0.04, 0.05, 0.008), 'plasticBlack'); vgt.position.set(-0.03, 0.06, 0.06); g.add(vgt); }
-    g.userData = { cw: cw, tw: tw, feed: feed, drain: drain, banjo: banjo, nut: nut, vgt: vgt };
+    var banjo = new THREE.Group();
+    banjo.add(K.mesh(K.G.cyl(0.0095, 0.009, 18), 'zinc'));
+    var bh = K.mesh(K.G.hex(0.0075, 0.006), 'zinc'); bh.position.y = 0.0075; banjo.add(bh);
+    banjo.position.set(0, 0.046, 0); g.add(banjo);
+    var drain = new THREE.Group();
+    drain.add(H.pipe(K, [[0, -0.04, 0], [0, -0.1, 0], [0.02, -0.2, 0.02]], 0.0095, 'steelDark'));
+    var dh = H.pipe(K, [[0.008, -0.14, 0.008], [0.02, -0.2, 0.02]], 0.0125, 'rubber'); drain.add(dh);
+    var dc = K.mesh(K.G.torus(0.013, 0.0018, PI * 2, 16), 'steel'); dc.position.set(0.01, -0.15, 0.01); dc.rotation.x = PI / 2; drain.add(dc);
+    g.add(drain);
+    // --- actuator (vacuum can on a bracket, rod to the lever on the turbine housing)
+    var act = new THREE.Group();
+    var can = K.mesh(K.G.revolve([[0, -0.016], [0.02, -0.016], [0.027, -0.006], [0.029, -0.002], [0.029, 0.002], [0.027, 0.006], [0.02, 0.018], [0.008, 0.02], [0, 0.02]], 28), K.M.clone('zinc', { color: 0xb9b08a })); can.rotation.z = PI / 2; act.add(can);
+    var nip = K.mesh(K.G.cylX(0.0028, 0.014, 10), 'brass'); nip.position.set(0.026, 0.006, 0); act.add(nip);
+    var rod = K.mesh(K.G.cylX(0.0022, 0.075, 8), 'steel'); rod.position.set(-0.052, 0, 0); act.add(rod);
+    var lever = K.mesh(K.G.rbox(0.008, 0.03, 0.005, 0.002), 'steelDark'); lever.position.set(-0.09, -0.012, 0); act.add(lever);
+    var brk = K.mesh(K.G.rbox(0.05, 0.004, 0.03, 0.0015), 'steelDark'); brk.position.set(0.0, -0.03, -0.012); act.add(brk);
+    act.position.set(0.015, 0.075, 0.078); g.add(act);
+    g.userData = { cw: cw, tw: tw, feed: feed, drain: drain, banjo: banjo, nut: nut, vgt: opts.vgt ? act : null };
     return g;
   }
   var VGT = function (v) { return v === 'skoda-octavia-rs-tdi' || v === 'citroen-jumper-22hdi' || v === 'generic'; };
@@ -51,7 +135,12 @@
     var root = new THREE.Group();
     root.add(S.n5.bench(K, 0.8, 0.5));
     var t = turbo(K, Object.assign({ vgt: VGT(ctx.vehicle) }, opts || {})); t.position.y = 0.22; root.add(t);
-    var stand = K.mesh(K.G.cyl(0.02, 0.17, 12), 'blackOxide'); stand.position.set(0, 0.085, -0.06); root.add(stand);
+    // bench fixture: base plate, post and a cradle under the centre housing
+    var base = K.mesh(K.G.rbox(0.16, 0.012, 0.12, 0.004), 'steelDark'); base.position.set(0, 0.006, -0.03); root.add(base);
+    var post = K.mesh(K.G.rbox(0.022, 0.17, 0.022, 0.004), 'blackOxide'); post.position.set(0, 0.095, -0.07); root.add(post);
+    var arm = K.mesh(K.G.rbox(0.022, 0.014, 0.06, 0.004), 'blackOxide'); arm.position.set(0, 0.176, -0.045); root.add(arm);
+    var cradle = K.mesh(K.G.sector(0.03, 0.038, PI * 1.05, PI * 1.95, 0.02, 0.002), 'blackOxide'); cradle.rotation.y = PI / 2; cradle.position.set(0, 0.22, 0); root.add(cradle);
+    [-1, 1].forEach(function (sd) { var bb = K.mesh(K.G.hex(0.006, 0.005), 'zinc'); bb.position.set(sd * 0.06, 0.0145, 0.01); root.add(bb); });
     return { root: root, t: t, u: t.userData };
   }
   var CAM2 = { pos: [0.32, 0.36, 0.45], target: [0, 0.22, 0], fov: 34 };
@@ -148,11 +237,50 @@
     build: function (ctx, K) {
       var H = S.n5, T = K.T, root = new THREE.Group();
       root.add(H.bench(K, 1.1, 0.6));
-      var pipe = H.pipe(K, [[-0.4, 0.15, 0], [-0.1, 0.15, 0.05], [0.1, 0.22, 0.05], [0.4, 0.22, 0]], 0.03, 'plasticBlack'); root.add(pipe);
-      var ic = K.mesh(K.G.rbox(0.25, 0.16, 0.05, 0.01), 'alu'); ic.position.set(-0.05, 0.15, -0.12); root.add(ic);
-      var clamp = K.mesh(K.G.torus(0.033, 0.005, PI * 2, 24), 'steel'); clamp.position.set(0.1, 0.22, 0.05); clamp.rotation.y = PI / 2; root.add(clamp);
-      var machine = K.mesh(K.G.rbox(0.18, 0.12, 0.14, 0.015), 'toolYellow'); machine.position.set(-0.42, 0.06, 0.15); root.add(machine);
-      var gauge = H.sign(K, 0.12, 0.06, ['1.0 bar'], { border: '#2272b8' }); gauge.position.set(-0.42, 0.15, 0.225); root.add(gauge);
+      // intercooler: finned aluminium core between two cast end tanks, on rubber feet
+      var ic = new THREE.Group();
+      ic.add(K.mesh(K.G.rbox(0.3, 0.15, 0.04, 0.004), K.M.clone('alu', { color: 0x9aa0a8, roughness: 0.6 })));
+      var finG = K.G.box(0.0012, 0.146, 0.042, 0), finM = K.M.clone('alu', { color: 0xd4d8dd });
+      for (var fi = 0; fi < 46; fi++) { var fin = new THREE.Mesh(finG, finM); fin.position.x = -0.146 + fi * 0.0065; ic.add(fin); }
+      for (var ti = 0; ti < 7; ti++) { var tube = K.mesh(K.G.box(0.3, 0.004, 0.044, 0.001), 'alu'); tube.position.y = -0.066 + ti * 0.022; ic.add(tube); }
+      [-1, 1].forEach(function (sd) {
+        var tank = K.mesh(K.G.rbox(0.045, 0.16, 0.055, 0.014), 'aluCast'); tank.position.x = sd * 0.172; ic.add(tank);
+        var stub = K.mesh(K.G.cylZ(0.028, 0.05, 24), 'aluCast'); stub.position.set(sd * 0.172, 0.04, 0.045); ic.add(stub);
+        var bd = K.mesh(K.G.torus(0.0285, 0.0025, PI * 2, 24), 'aluCast'); bd.position.set(sd * 0.172, 0.04, 0.066); ic.add(bd);
+        var foot = K.mesh(K.G.rbox(0.04, 0.02, 0.05, 0.006), 'rubber'); foot.position.set(sd * 0.15, -0.085, 0); ic.add(foot);
+      });
+      ic.position.set(-0.05, 0.095, -0.14); root.add(ic);
+      // boost hose (reinforced silicone) with worm-drive clamps
+      var pipe = H.pipe(K, [[-0.4, 0.15, 0], [-0.1, 0.15, 0.05], [0.1, 0.22, 0.05], [0.4, 0.22, 0]], 0.03, K.M.clone('rubber', { color: 0x1c1d21, roughness: 0.6 })); root.add(pipe);
+      function wormClamp(x, y, z, ry) {
+        var c = new THREE.Group();
+        c.add(K.mesh(K.G.torus(0.0315, 0.0016, PI * 2, 28), 'steel'));
+        var band = K.mesh(K.G.revolve([[0.031, -0.005], [0.0318, -0.005], [0.0318, 0.005], [0.031, 0.005]], 28), 'steel'); band.rotation.x = PI / 2; c.add(band);
+        var hs = K.mesh(K.G.rbox(0.014, 0.01, 0.011, 0.002), 'steel'); hs.position.set(0, 0.036, 0); c.add(hs);
+        var sc = K.mesh(K.G.hex(0.004, 0.006), 'zinc'); sc.rotation.z = PI / 2; sc.position.set(0.01, 0.036, 0); c.add(sc);
+        c.position.set(x, y, z); c.rotation.y = ry; root.add(c); return c;
+      }
+      var clamp = wormClamp(0.1, 0.22, 0.05, PI / 2);
+      wormClamp(-0.33, 0.15, 0.01, PI / 2 - 0.15); wormClamp(0.34, 0.22, 0.01, PI / 2 + 0.1);
+      // smoke / pressure tester: cabinet with handle, gauge, regulator knob and delivery hose with cone adapter
+      var machine = new THREE.Group();
+      machine.add(K.mesh(K.G.rbox(0.2, 0.13, 0.15, 0.015), 'toolYellow'));
+      var fp = K.mesh(K.G.rbox(0.17, 0.1, 0.004, 0.006), 'plasticBlack'); fp.position.set(0, 0, 0.076); machine.add(fp);
+      var bez = K.mesh(K.G.revolve([[0, 0], [0.03, 0], [0.032, 0.004], [0.028, 0.008], [0, 0.008]], 28), 'chrome'); bez.rotation.x = PI / 2; bez.position.set(-0.04, 0.012, 0.078); machine.add(bez);
+      var knob = K.mesh(K.G.revolve([[0, 0], [0.014, 0], [0.014, 0.012], [0.011, 0.016], [0, 0.016]], 16), 'plasticBlack'); knob.rotation.x = PI / 2; knob.position.set(0.045, 0.012, 0.078); machine.add(knob);
+      var hdl = K.mesh(K.G.tube([[-0.06, 0.065, 0], [-0.06, 0.1, 0], [0.06, 0.1, 0], [0.06, 0.065, 0]], 0.007, false, 24, 10), 'plasticBlack'); machine.add(hdl);
+      [-1, 1].forEach(function (sx) { [-1, 1].forEach(function (sz) { var ft = K.mesh(K.G.cyl(0.012, 0.008, 12), 'rubber'); ft.position.set(sx * 0.075, -0.069, sz * 0.05); machine.add(ft); }); });
+      machine.position.set(-0.42, 0.073, 0.15); root.add(machine);
+      root.add(H.pipe(K, [[-0.34, 0.06, 0.2], [-0.3, 0.03, 0.26], [-0.38, 0.02, 0.1], [-0.42, 0.1, 0.03], [-0.415, 0.15, 0.0]], 0.006, 'rubber'));
+      var cone = K.mesh(K.G.revolve([[0, 0], [0.034, 0], [0.018, 0.05], [0, 0.05]], 24), 'rubber'); cone.rotation.z = PI / 2; cone.position.set(-0.4, 0.15, 0); root.add(cone);
+      var gauge = K.FX.canvasPanel(0.052, 0.052, function (x, W, Hh) {
+        x.fillStyle = '#f6f6f2'; x.beginPath(); x.arc(W / 2, Hh / 2, W * 0.49, 0, 7); x.fill();
+        x.strokeStyle = '#222'; x.lineWidth = W * 0.012;
+        for (var q = 0; q <= 10; q++) { var a2 = PI * 0.75 + q / 10 * PI * 1.5; x.beginPath(); x.moveTo(W / 2 + Math.cos(a2) * W * 0.4, Hh / 2 + Math.sin(a2) * W * 0.4); x.lineTo(W / 2 + Math.cos(a2) * W * 0.46, Hh / 2 + Math.sin(a2) * W * 0.46); x.stroke(); }
+        x.fillStyle = '#222'; x.font = 'bold ' + (W * 0.13) + 'px system-ui, Arial'; x.textAlign = 'center'; x.fillText('1.0 bar', W / 2, Hh * 0.8);
+        x.strokeStyle = '#c9282d'; x.lineWidth = W * 0.03; var an = PI * 0.75 + 0.5 * PI * 1.5; x.beginPath(); x.moveTo(W / 2, Hh / 2); x.lineTo(W / 2 + Math.cos(an) * W * 0.36, Hh / 2 + Math.sin(an) * W * 0.36); x.stroke();
+      }, { px: 256, transparent: true });
+      gauge.position.set(-0.46, 0.085, 0.2295); root.add(gauge);
       var smoke = K.FX.puff(0xcccccc, 16, 0.05, 0.18); smoke.group.position.copy(clamp.position); root.add(smoke.group);
       return {
         root: root,
@@ -317,7 +445,13 @@
     build: function (ctx, K) {
       var H = S.n5, root = new THREE.Group();
       var eng = K.P.engine({ cyl: 4 }); root.add(eng);
-      var box = K.mesh(K.G.rbox(0.3, 0.12, 0.25, 0.03), 'plasticBlack'); box.position.set(0.1, 0.8, 0.35); root.add(box);
+      var box = new THREE.Group();
+      box.add(K.mesh(K.G.rbox(0.3, 0.07, 0.25, 0.025), 'plasticTex'));
+      var lid = K.mesh(K.G.rbox(0.305, 0.055, 0.255, 0.025), 'plasticBlack'); lid.position.y = 0.06; box.add(lid);
+      for (var rb = 0; rb < 5; rb++) { var rib = K.mesh(K.G.rbox(0.24, 0.008, 0.012, 0.003), 'plasticBlack'); rib.position.set(0, 0.09, -0.09 + rb * 0.045); box.add(rib); }
+      [[-0.15, 0.08], [0.15, 0.08], [-0.15, -0.08], [0.15, -0.08]].forEach(function (c) { var clip = K.mesh(K.G.rbox(0.008, 0.05, 0.022, 0.002), 'steel'); clip.position.set(c[0] * 1.02, 0.03, c[1]); box.add(clip); });
+      var snorkel = K.mesh(K.G.rbox(0.12, 0.05, 0.08, 0.015), 'plasticTex'); snorkel.position.set(0.2, 0.0, 0.02); box.add(snorkel);
+      box.position.set(0.1, 0.8, 0.35); root.add(box);
       root.add(H.pipe(K, [[0.1, 0.8, 0.22], [0.0, 0.72, 0.3], [-0.1, 0.66, 0.3]], 0.04, 'plasticBlack'));
       var air = H.flow(K, [[0.3, 0.8, 0.35], [0.1, 0.8, 0.3], [0.0, 0.72, 0.3], [-0.2, 0.64, 0.3]], K.M.clone('hiInfo', { transparent: true, opacity: 0.6 }), 10, 0.01); root.add(air.group);
       return {

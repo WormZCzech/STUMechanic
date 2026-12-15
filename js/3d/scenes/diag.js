@@ -46,53 +46,171 @@
     }
   };
 
-  /** Handheld scan tool. Screen faces +Z, body upright. Returns { group, screen, plugEnd(Vector3 local) } */
+  /** Handheld scan tool (rubber-armoured body, bezel, keypad, status LEDs, cable gland). Screen faces +Z, body upright.
+   *  Returns { group, screen } */
   D.scanner = function (K, draw, opts) {
     opts = opts || {};
     var g = new THREE.Group();
-    var shell = K.mesh(K.G.rbox(0.11, 0.2, 0.034, 0.012), K.M.clone('toolYellow', { color: opts.color || 0xf2b705 })); g.add(shell);
-    var face = K.mesh(K.G.rbox(0.096, 0.17, 0.004, 0.0015), 'plasticBlack'); face.position.z = 0.017; g.add(face);
-    var screen = K.FX.canvasPanel(0.086, 0.088, draw, { px: 440, state: opts.state });
-    screen.position.set(0, 0.033, 0.0195); g.add(screen);
-    [[-0.025, -0.04], [0.025, -0.04], [0, -0.06], [0, -0.02]].forEach(function (p, i) {
-      var b = K.mesh(K.G.cylZ(0.008, 0.004, 20), i === 3 ? 'hiOk' : 'plasticGrey'); b.position.set(p[0], p[1] - 0.015, 0.02); g.add(b);
+    var armour = K.M.clone('toolYellow', { color: opts.color || 0xf2b705, roughness: 0.62 });
+    // armoured shell: waisted outline (wider head for the screen, narrower grip)
+    var outline = K.G.shape([[-0.058, 0.104], [0.058, 0.104], [0.06, 0.03], [0.052, -0.01], [0.052, -0.098], [0.046, -0.106], [-0.046, -0.106], [-0.052, -0.098], [-0.052, -0.01], [-0.06, 0.03]]);
+    var shell = K.mesh(K.G.extrude(outline, 0.034, 0.007, 6), armour); g.add(shell);
+    var body = K.mesh(K.G.extrude(K.G.shape([[-0.05, 0.096], [0.05, 0.096], [0.052, 0.03], [0.045, -0.008], [0.045, -0.094], [-0.045, -0.094], [-0.045, -0.008], [-0.052, 0.03]]), 0.006, 0.0015, 4), 'plasticBlack');
+    body.position.z = 0.0165; g.add(body);
+    // side grip ribs
+    [-1, 1].forEach(function (sd) {
+      for (var i = 0; i < 6; i++) { var rib = K.mesh(K.G.rbox(0.004, 0.009, 0.026, 0.0015), 'rubber'); rib.position.set(sd * 0.0535, -0.03 - i * 0.012, 0); g.add(rib); }
     });
+    // screen + bezel
+    var screen = K.FX.canvasPanel(0.086, 0.088, draw, { px: 440, state: opts.state });
+    screen.position.set(0, 0.033, 0.0201); g.add(screen);
+    [[0, 0.079, 0.094, 0.004], [0, -0.013, 0.094, 0.004], [-0.045, 0.033, 0.004, 0.096], [0.045, 0.033, 0.004, 0.096]].forEach(function (f) {
+      var bar = K.mesh(K.G.rbox(f[2], f[3], 0.003, 0.001), 'blackGloss'); bar.position.set(f[0], f[1], 0.0205); g.add(bar);
+    });
+    var glass = K.mesh(K.G.box(0.086, 0.088, 0.0006, 0), 'glassClear'); glass.position.set(0, 0.033, 0.0212); glass.userData.noShadow = true; g.add(glass);
+    // status LEDs
+    [['hiOk', -0.012], ['hiAccent', 0], ['hiDanger', 0.012]].forEach(function (l) { var led = K.mesh(K.G.cylZ(0.0022, 0.002, 10), l[0]); led.position.set(l[1], 0.089, 0.0202); g.add(led); });
+    // keypad: function keys, D-pad, OK, ESC
+    var keyMat = K.M.clone('plasticGrey', { color: 0x3a3f46, roughness: 0.5 });
+    [-0.028, -0.0095, 0.0095, 0.028].forEach(function (x) { var k = K.mesh(K.G.rbox(0.015, 0.008, 0.004, 0.0015), keyMat); k.position.set(x, -0.026, 0.0205); g.add(k); });
+    var ring = K.mesh(K.G.cylZ(0.021, 0.003, 32), keyMat); ring.position.set(0, -0.06, 0.0205); g.add(ring);
+    [[0, 0.014, 0], [0, -0.014, PI], [-0.014, 0, PI / 2], [0.014, 0, -PI / 2]].forEach(function (a) {
+      var tri = K.mesh(K.G.extrude(K.G.shape([[-0.0035, -0.002], [0.0035, -0.002], [0, 0.003]]), 0.001, 0), 'plasticWhite'); tri.position.set(a[0], -0.06 + a[1], 0.0224); tri.rotation.z = a[2]; g.add(tri);
+    });
+    var ok = K.mesh(K.G.cylZ(0.0085, 0.005, 24), 'hiOk'); ok.position.set(0, -0.06, 0.0212); g.add(ok);
+    var esc = K.mesh(K.G.rbox(0.014, 0.009, 0.004, 0.002), K.M.clone('toolRed')); esc.position.set(-0.03, -0.088, 0.0205); g.add(esc);
+    var ent = K.mesh(K.G.rbox(0.014, 0.009, 0.004, 0.002), keyMat); ent.position.set(0.03, -0.088, 0.0205); g.add(ent);
+    // back: battery door + hanger hook stub
+    var door = K.mesh(K.G.rbox(0.06, 0.07, 0.003, 0.002), 'plasticTex'); door.position.set(0, -0.045, -0.018); g.add(door);
     if (opts.cable !== false) {
-      var cable = K.mesh(K.G.tube(opts.cable || [[0, -0.1, 0], [0, -0.16, -0.02], [0.05, -0.24, -0.05]], 0.0045), 'rubber');
-      g.add(cable);
+      var pts = opts.cable || [[0, -0.1, 0], [0, -0.16, -0.02], [0.05, -0.24, -0.05]];
+      g.add(K.mesh(K.G.tube(pts, 0.0045), 'rubber'));
+      var gland = K.mesh(K.G.revolve([[0, 0], [0.0095, 0], [0.0095, 0.006], [0.0075, 0.008], [0.0075, 0.012], [0.0065, 0.014], [0.0065, 0.018], [0.0055, 0.02], [0.005, 0.03], [0, 0.03]], 16), 'rubber');
+      var d0 = K.v3(pts[1]).sub(K.v3(pts[0])).normalize();
+      gland.position.copy(K.v3(pts[0])).add(d0.clone().multiplyScalar(-0.006));
+      gland.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d0);
+      g.add(gland);
     }
     return { group: g, screen: screen };
   };
 
-  /** OBD-II male plug (trapezoid, 16 pins), mating face towards -Z. */
+  /** OBD-II (J1962) male plug: trapezoid shroud with 16 pins, ribbed grip body, strain relief. Mating face towards -Z. */
   D.obdPlug = function (K) {
     var g = new THREE.Group();
-    var trap = K.G.shape([[-0.021, 0.008], [0.021, 0.008], [0.017, -0.008], [-0.017, -0.008]]);
-    var nose = K.mesh(K.G.extrude(trap, 0.014, 0.001), 'plasticBlack'); nose.position.z = -0.007; g.add(nose);
-    var body = K.mesh(K.G.rbox(0.05, 0.026, 0.035, 0.006), 'plasticTex'); body.position.z = 0.02; g.add(body);
-    var grip = K.mesh(K.G.cylZ(0.006, 0.03, 12), 'rubber'); grip.position.z = 0.05; g.add(grip);
+    var outer = [[-0.021, 0.008], [0.021, 0.008], [0.017, -0.008], [-0.017, -0.008]], inner = [[-0.0192, 0.0066], [-0.0156, -0.0066], [0.0156, -0.0066], [0.0192, 0.0066]];
+    var shroud = K.mesh(K.G.extrude(K.G.shape(outer, [inner]), 0.014, 0.0006, 2), 'plasticBlack'); shroud.position.z = -0.007; g.add(shroud);
+    var floorP = K.mesh(K.G.extrude(K.G.shape(outer), 0.003, 0), 'plasticBlack'); floorP.position.z = 0.0005; g.add(floorP);
+    var tongue = K.mesh(K.G.box(0.034, 0.0022, 0.011), 'plasticTex'); tongue.position.set(0, 0, -0.0065); g.add(tongue);
+    for (var row = 0; row < 2; row++) for (var i = 0; i < 8; i++) {
+      var pin = K.mesh(K.G.box(0.0017, 0.0007, 0.009, 0), 'brass');
+      pin.position.set(-0.0147 + i * 0.0042, row ? -0.0015 : 0.0015, -0.007); pin.userData.noShadow = true; g.add(pin);
+    }
+    var body = K.mesh(K.G.extrude(K.G.shape([[-0.024, -0.012], [0.024, -0.012], [0.026, 0], [0.024, 0.012], [-0.024, 0.012], [-0.026, 0]]), 0.03, 0.003, 4), 'plasticTex'); body.position.z = 0.018; g.add(body);
+    [-1, 1].forEach(function (sd) { for (var k = 0; k < 4; k++) { var rib = K.mesh(K.G.rbox(0.003, 0.018, 0.0035, 0.001), 'plasticBlack'); rib.position.set(sd * 0.0262, 0, 0.009 + k * 0.006); g.add(rib); } });
+    var relief = K.mesh(K.G.revolve([[0, 0], [0.011, 0], [0.011, 0.004], [0.009, 0.006], [0.009, 0.009], [0.008, 0.011], [0.008, 0.014], [0.007, 0.016], [0.007, 0.019], [0.006, 0.021], [0.0055, 0.03], [0, 0.03]], 16), 'rubber');
+    relief.rotation.x = PI / 2; relief.position.z = 0.033; g.add(relief);
     return g;
   };
-  /** OBD-II female port (in dash), opening towards +Z. */
+  /** OBD-II female port (in dash): flange with mounting ears, trapezoid cavity, 16 contacts. Opening towards +Z. */
   D.obdPort = function (K) {
     var g = new THREE.Group();
     var trap = K.G.shape([[-0.025, 0.011], [0.025, 0.011], [0.02, -0.011], [-0.02, -0.011]], [[[-0.021, 0.008], [-0.017, -0.008], [0.017, -0.008], [0.021, 0.008]]]);
     var frame = K.mesh(K.G.extrude(trap, 0.02, 0.001), 'plasticBlack'); g.add(frame);
     var back = K.mesh(K.G.extrude(K.G.shape([[-0.021, 0.008], [0.021, 0.008], [0.017, -0.008], [-0.017, -0.008]]), 0.004, 0), 'plasticTex'); back.position.z = -0.008; g.add(back);
+    var bar = K.mesh(K.G.box(0.036, 0.0052, 0.012), K.M.clone('plasticWhite', { color: 0x8a56c9, roughness: 0.6 })); bar.position.set(0, 0, -0.002); g.add(bar);
     for (var row = 0; row < 2; row++) for (var i = 0; i < 8; i++) {
-      var pin = K.mesh(K.G.box(0.0016, 0.003, 0.004), 'brass');
-      pin.position.set(-0.0155 + i * 0.0044 + row * 0.0004, row ? -0.0035 : 0.0035, -0.004); g.add(pin);
+      var pin = K.mesh(K.G.box(0.0018, 0.0008, 0.009, 0), 'brass');
+      pin.position.set(-0.0147 + i * 0.0042, row ? -0.003 : 0.003, -0.001); pin.userData.noShadow = true; g.add(pin);
     }
+    [-1, 1].forEach(function (sd) {
+      var ear = K.mesh(K.G.rbox(0.014, 0.016, 0.004, 0.002), 'plasticBlack'); ear.position.set(sd * 0.031, 0, -0.008); g.add(ear);
+      var scr = K.mesh(K.G.cylZ(0.0035, 0.002, 12), 'zinc'); scr.position.set(sd * 0.032, 0, -0.0055); g.add(scr);
+    });
     return g;
   };
 
-  /** Instrument cluster panel (canvas face). */
+  /** Instrument cluster: binnacle with visor, canvas face, chrome dial bezels and 3D needles. Returns { group, face, needles } */
   D.cluster = function (K, draw, state) {
     var g = new THREE.Group();
-    var hood = K.mesh(K.G.rbox(0.42, 0.18, 0.06, 0.03), 'plasticTex'); hood.position.z = -0.035; g.add(hood);
-    var face = K.FX.canvasPanel(0.38, 0.15, draw, { px: 760, state: state }); face.position.z = 0.0; g.add(face);
-    var glass = K.mesh(K.G.box(0.39, 0.16, 0.002), 'glassClear'); glass.position.z = 0.006; g.add(glass);
-    return { group: g, face: face };
+    var side = K.G.shape([[-0.075, -0.1], [0.012, -0.1], [0.012, 0.085], [0.03, 0.1], [0.03, 0.112], [-0.02, 0.112], [-0.075, 0.06]]);
+    var hood = K.mesh(K.G.extrude(side, 0.46, 0.012, 6), 'plasticTex'); hood.rotation.y = -PI / 2; hood.position.z = -0.012; g.add(hood);
+    var recess = K.mesh(K.G.rbox(0.4, 0.17, 0.01, 0.004), 'plasticBlack'); recess.position.z = -0.004; g.add(recess);
+    var face = K.FX.canvasPanel(0.38, 0.15, draw, { px: 760, state: state }); face.position.z = 0.002; g.add(face);
+    var needles = [];
+    [-0.1368, 0.1368].forEach(function (x, i) {
+      var bez = K.mesh(K.G.torus(0.056, 0.0035, PI * 2, 48), 'chrome'); bez.position.set(x, -0.0075, 0.006); g.add(bez);
+      var hubN = K.mesh(K.G.cylZ(0.007, 0.006, 20), 'blackGloss'); hubN.position.set(x, -0.0075, 0.008); g.add(hubN);
+      var piv = new THREE.Group(); piv.position.set(x, -0.0075, 0.0075);
+      var nd = K.mesh(K.G.box(0.0022, 0.046, 0.0012, 0), K.M.clone('hiDanger', { emissiveIntensity: 0.9 })); nd.position.y = 0.02; nd.userData.noShadow = true; piv.add(nd);
+      piv.rotation.z = i ? 1.9 : 1.2; g.add(piv); needles.push(piv);
+    });
+    var glass = K.mesh(K.G.box(0.4, 0.17, 0.0015, 0), 'glassClear'); glass.position.z = 0.014; glass.userData.noShadow = true; g.add(glass);
+    return { group: g, face: face, needles: needles };
+  };
+
+  /** Smartphone with a canvas screen (upright, screen faces +Z). Returns { group, screen } */
+  D.phone = function (K, draw, state) {
+    var g = new THREE.Group();
+    g.add(K.mesh(K.G.rbox(0.074, 0.152, 0.0085, 0.0042), K.M.clone('alu', { color: 0x2b2e33, roughness: 0.35 })));
+    var front = K.mesh(K.G.rbox(0.071, 0.149, 0.001, 0.0004), 'blackGloss'); front.position.z = 0.0043; g.add(front);
+    var scr = K.FX.canvasPanel(0.066, 0.14, draw, { px: 240, state: state }); scr.position.z = 0.0051; g.add(scr);
+    var cam = K.mesh(K.G.cylZ(0.0025, 0.0006, 12), 'blackGloss'); cam.position.set(0, 0.066, 0.0054); g.add(cam);
+    [[0.0375, 0.03, 0.018], [0.0375, 0.005, 0.009], [-0.0375, 0.02, 0.012]].forEach(function (b) { var bt = K.mesh(K.G.rbox(0.0014, b[2], 0.003, 0.0006), 'steelDark'); bt.position.set(b[0], b[1], 0); g.add(bt); });
+    var lens = K.mesh(K.G.cylZ(0.0065, 0.0016, 20), 'blackGloss'); lens.position.set(-0.02, 0.055, -0.005); g.add(lens);
+    return { group: g, screen: scr };
+  };
+
+  /** Laptop (open). Base at y = 0, hinge along X at the back. Returns { group, screen, lid } */
+  D.laptop = function (K, draw, opts) {
+    opts = opts || {};
+    var W = opts.w || 0.33, Dp = opts.d || 0.225, open = opts.open == null ? 0.22 : opts.open;
+    var shellM = K.M.clone('alu', { color: 0x8f959c, roughness: 0.42 });
+    var g = new THREE.Group();
+    g.add(K.at(K.mesh(K.G.rbox(W, 0.014, Dp, 0.005), shellM), 0, 0.007, 0));
+    var keys = K.FX.canvasPanel(W * 0.9, Dp * 0.5, function (x, w, h) {
+      x.fillStyle = '#15171a'; x.fillRect(0, 0, w, h);
+      var rows = 5, cols = 14, kw = w / cols, kh = h / rows;
+      for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+        if (r === 4 && c > 3 && c < 9) { if (c === 4) { x.fillStyle = '#2a2d33'; x.fillRect(c * kw + kw * 0.08, r * kh + kh * 0.1, kw * 5 - kw * 0.16, kh * 0.8); } continue; }
+        x.fillStyle = '#2a2d33'; x.fillRect(c * kw + kw * 0.08, r * kh + kh * 0.1, kw * 0.84, kh * 0.8);
+        x.fillStyle = '#8b929b'; x.fillRect(c * kw + kw * 0.3, r * kh + kh * 0.38, kw * 0.18, kh * 0.14);
+      }
+    }, { px: 512 });
+    keys.rotation.x = -PI / 2; keys.position.set(0, 0.0143, -Dp * 0.14); g.add(keys);
+    var pad = K.mesh(K.G.rbox(W * 0.3, 0.0008, Dp * 0.26, 0.0003), K.M.clone('alu', { color: 0x7b8087, roughness: 0.25 })); pad.position.set(0, 0.0143, Dp * 0.3); g.add(pad);
+    var hinge = K.mesh(K.G.cylX(0.006, W * 0.7, 14), 'plasticBlack'); hinge.position.set(0, 0.014, -Dp / 2 + 0.004); g.add(hinge);
+    var lid = new THREE.Group(); lid.position.set(0, 0.016, -Dp / 2 + 0.004);
+    var lidH = Dp - 0.01;
+    lid.add(K.at(K.mesh(K.G.rbox(W, lidH, 0.007, 0.003), shellM), 0, lidH / 2, 0));
+    var bezel = K.mesh(K.G.rbox(W - 0.008, lidH - 0.008, 0.001, 0.0004), 'blackGloss'); bezel.position.set(0, lidH / 2, 0.0037); lid.add(bezel);
+    var scr = K.FX.canvasPanel(W - 0.024, lidH - 0.03, draw, { px: opts.px || 640, state: opts.state });
+    scr.position.set(0, lidH / 2 + 0.002, 0.0045); lid.add(scr);
+    var cam = K.mesh(K.G.cylZ(0.0015, 0.0005, 10), 'glass'); cam.position.set(0, lidH - 0.007, 0.0043); lid.add(cam);
+    lid.rotation.x = -open; g.add(lid);
+    // USB diagnostic interface cable stub
+    var usb = K.mesh(K.G.rbox(0.012, 0.005, 0.03, 0.001), 'plasticBlack'); usb.position.set(-W / 2 - 0.006, 0.007, -0.02); usb.rotation.y = PI / 2; g.add(usb);
+    return { group: g, screen: scr, lid: lid };
+  };
+
+  /** Engine control unit: finned cast-aluminium box, two multi-pin connectors with locking levers, mounting lugs, label. */
+  D.ecu = function (K) {
+    var g = new THREE.Group();
+    g.add(K.at(K.mesh(K.G.rbox(0.2, 0.034, 0.15, 0.006), 'aluCast'), 0, 0.02, 0));
+    g.add(K.at(K.mesh(K.G.rbox(0.206, 0.006, 0.156, 0.002), 'alu'), 0, 0.004, 0));
+    for (var i = 0; i < 9; i++) { var f = K.mesh(K.G.rbox(0.13, 0.012, 0.0045, 0.0015), 'aluCast'); f.position.set(0.03, 0.042, -0.064 + i * 0.016); g.add(f); }
+    [[-0.095, -0.07], [-0.095, 0.07], [0.105, -0.07], [0.105, 0.07]].forEach(function (p) {
+      var lug = K.mesh(K.G.rbox(0.022, 0.006, 0.022, 0.002), 'alu'); lug.position.set(p[0] + (p[0] > 0 ? 0.004 : -0.012), 0.004, p[1] * 1.12); g.add(lug);
+      var b = K.mesh(K.G.hex(0.005, 0.004), 'zinc'); b.position.set(lug.position.x, 0.009, lug.position.z); g.add(b);
+    });
+    [-0.036, 0.036].forEach(function (z, k) {
+      var sock = K.mesh(K.G.rbox(0.03, 0.03, 0.062, 0.004), 'plasticBlack'); sock.position.set(-0.11, 0.022, z); g.add(sock);
+      var plug = K.mesh(K.G.rbox(0.045, 0.034, 0.058, 0.006), K.M.clone('plasticGrey', { color: k ? 0x4b4f55 : 0x2b2d31 })); plug.position.set(-0.142, 0.022, z); g.add(plug);
+      var lever = K.mesh(K.G.rbox(0.05, 0.005, 0.064, 0.002), K.M.clone('plasticWhite', { color: 0x8a56c9 })); lever.position.set(-0.142, 0.042, z); g.add(lever);
+      var loom = K.mesh(K.G.tube([[-0.165, 0.022, z], [-0.2, 0.022, z * 0.6], [-0.24, 0.018, 0]], 0.009), 'fabric'); g.add(loom);
+    });
+    var label = K.FX.canvasPanel(0.07, 0.035, function (x, w, h) { x.fillStyle = '#e9ebee'; x.fillRect(0, 0, w, h); x.fillStyle = '#111'; x.font = 'bold ' + h * 0.3 + 'px ' + FONT; x.fillText('ECU 0 281 0xx', w * 0.06, h * 0.4); for (var i = 0; i < 26; i++) { x.fillRect(w * 0.06 + i * w * 0.033, h * 0.55, w * (i % 3 ? 0.012 : 0.02), h * 0.32); } }, { px: 256 });
+    label.rotation.x = -PI / 2; label.position.set(-0.06, 0.0375, 0); g.add(label);
+    return g;
   };
 
   /** Warning-light icon on a canvas. kind: oil, temp, batt, brake, mil, abs, tpms, airbag, glow, epc */
@@ -131,10 +249,15 @@
     x.restore();
   };
 
-  /** A bigger simple room floor (bench) for close-up scenes. */
+  /** Workbench top for close-up scenes: laminate slab with a steel edge band and a ribbed rubber mat. Top surface at y. */
   D.bench = function (K, w, d, y) {
-    var b = K.mesh(K.G.rbox(w || 1.2, 0.04, d || 0.7, 0.01), K.M.clone('wood', { color: 0x6b6f75, roughness: 0.8 }));
-    b.position.y = (y || 0) - 0.02; return b;
+    w = w || 1.2; d = d || 0.7;
+    var g = new THREE.Group();
+    var slab = K.mesh(K.G.rbox(w, 0.04, d, 0.004), K.M.clone('wood', { color: 0x74787e, roughness: 0.7 })); slab.position.y = -0.0225; g.add(slab);
+    var band = K.mesh(K.G.rbox(w + 0.006, 0.03, 0.006, 0.002), 'alu'); band.position.set(0, -0.022, d / 2 + 0.001); g.add(band);
+    var mat = K.mesh(K.G.rbox(w - 0.06, 0.0025, d - 0.06, 0.001), K.M.clone('rubber', { color: 0x2c3035, roughness: 0.9 })); mat.position.y = -0.00125; g.add(mat);
+    g.position.y = y || 0;
+    return g;
   };
 
   var TOOL = {
@@ -180,6 +303,8 @@
         update: function (t) {
           var st = t < 1.2 ? { all: 1 } : t < 4 ? { red: 1 } : t < 6.5 ? { yellow: 1, mil: Math.floor(t * 3) % 2 } : { mil: Math.floor(t * 3) % 2 };
           cl.face.userData.redraw(st);
+          var sw = t < 1.2 ? Math.sin(Math.min(1, t / 1.2) * PI) : 0;
+          cl.needles[0].rotation.z = 1.2 - sw * 2.6; cl.needles[1].rotation.z = 1.9 - sw * 2.6 + (t > 1.2 ? Math.sin(t * 9) * 0.015 - 0.35 : 0);
         },
         captions: [
           { text: V('Po zapnutí zapalování se rozsvítí všechny (test žárovek)', 'At ignition ON all light up (bulb check)'), show: [0, 1.2] },
@@ -196,43 +321,37 @@
     duration: 7, camera: { pos: [0.55, 0.5, 0.75], target: [0.05, 0.12, 0], fov: 36 }, shadow: 0.8, thumbT: 4,
     build: function (ctx, K) {
       var T = K.T, root = new THREE.Group();
-      var bat = new THREE.Group();
-      bat.add(K.at(K.mesh(K.G.rbox(0.28, 0.19, 0.175, 0.01), 'plasticBlack'), 0, 0.095, 0));
-      var lid = K.mesh(K.G.rbox(0.285, 0.02, 0.18, 0.006), 'plasticTex'); lid.position.y = 0.195; bat.add(lid);
-      var posT = K.mesh(K.G.cyl(0.011, 0.025, 20, 0.009), 'brass'); posT.position.set(0.1, 0.215, 0.05); bat.add(posT);
-      var negT = K.mesh(K.G.cyl(0.011, 0.025, 20, 0.009), 'steelDark'); negT.position.set(-0.1, 0.215, 0.05); bat.add(negT);
-      var pc = K.mesh(K.G.cyl(0.013, 0.01, 20), 'hiDanger'); pc.position.set(0.1, 0.205, 0.05); bat.add(pc);
-      var lbl = K.FX.canvasPanel(0.2, 0.08, function (x, W, H) { x.fillStyle = '#1d4f73'; x.fillRect(0, 0, W, H); x.fillStyle = '#fff'; x.font = 'bold ' + H * 0.35 + 'px ' + FONT; x.fillText('12V 70Ah', W * 0.08, H * 0.6); });
-      lbl.position.set(0, 0.11, 0.0885); bat.add(lbl);
-      root.add(bat);
-      // charger / maintainer with clamps
+      var N = S.n1;
+      root.add(D.bench(K, 1.1, 0.7, 0));
+      var bat = N.battery(K, { type: N.vtype(ctx.vehicle) }); root.add(bat);
+      var posT = new THREE.Object3D(); posT.position.copy(bat.userData.pos); bat.add(posT);
+      var negT = new THREE.Object3D(); negT.position.copy(bat.userData.neg); bat.add(negT);
+      // charger / maintainer
       var ch = new THREE.Group();
-      ch.add(K.at(K.mesh(K.G.rbox(0.16, 0.08, 0.1, 0.015), K.M.clone('toolBlue')), 0, 0.04, 0));
-      var chScreen = K.FX.canvasPanel(0.07, 0.035, function (x, W, H, st) {
-        x.fillStyle = '#062d18'; x.fillRect(0, 0, W, H); x.fillStyle = st ? '#45f08b' : '#225e3a'; x.font = 'bold ' + H * 0.6 + 'px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(st ? '13.6V' : '--.-', W / 2, H / 2);
+      ch.add(N.chargerBody(K));
+      var chScreen = K.FX.canvasPanel(0.07, 0.03, function (x, W, H, st) {
+        x.fillStyle = '#062d18'; x.fillRect(0, 0, W, H); x.fillStyle = st ? '#45f08b' : '#225e3a'; x.font = 'bold ' + H * 0.7 + 'px monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(st ? '13.6V' : '--.-', W / 2, H / 2);
       }, { state: 0 });
-      chScreen.position.set(0, 0.06, 0.051); ch.add(chScreen);
-      ch.position.set(-0.32, 0, 0.12); ch.rotation.y = 0.5; root.add(ch);
-      function clamp(mat) {
-        var c = new THREE.Group();
-        var j1 = K.mesh(K.G.rbox(0.07, 0.016, 0.02, 0.005), mat); j1.position.set(0.03, 0.008, 0); c.add(j1);
-        var j2 = j1.clone(); j2.position.y = -0.008; j2.rotation.z = -0.25; c.add(j2);
-        return c;
-      }
-      var redC = clamp('toolRed'), blkC = clamp('plasticBlack');
+      chScreen.rotation.x = -PI / 2 + 0.35; chScreen.position.set(-0.02, 0.0635, 0.024); ch.add(chScreen);
+      ch.position.set(-0.34, 0, 0.14); ch.rotation.y = 0.5; root.add(ch);
+      var redC = N.croc(K, true, 0.75), blkC = N.croc(K, false, 0.75);
       root.add(redC); root.add(blkC);
-      var meter = D.scanner(K, function (x, W, H, st) { D.ui(x, W, H, { title: 'U batt', big: st ? st.v : '', bigC: st && st.low ? '#ff5a5f' : '#45f08b', bigSize: 22, foot: st && st.low ? '< 12 V!' : 'OK' }); }, { cable: false, color: 0x2f3338, state: { v: '11.8 V', low: 1 } });
-      meter.group.position.set(0.3, 0.12, 0.15); meter.group.rotation.set(-0.15, 0.45, 0); root.add(meter.group);
+      var chW = new THREE.Vector3(-0.27, 0.03, 0.08);
+      root.add(K.mesh(K.G.tube([chW, [-0.1, 0.02, 0.2], [0.2, 0.03, 0.24], [0.32, 0.2, 0.1], [0.25, 0.3, 0.05]], 0.0035), K.M.clone('toolRed', { roughness: 0.6 })));
+      root.add(K.mesh(K.G.tube([chW.clone().add(new THREE.Vector3(-0.02, 0, 0)), [-0.3, 0.03, -0.05], [-0.34, 0.2, -0.02], [-0.25, 0.3, 0.05]], 0.0035), 'rubber'));
+      var meter = { group: N.meter(K, { v: '11.8', c: '#8a1c1c' }) }; meter.screen = meter.group.userData.disp;
+      meter.group.position.set(0.32, 0.085, 0.2); meter.group.rotation.set(-0.5, 0.35, 0); root.add(meter.group);
       var cableR = null;
       return {
         root: root,
         update: function (t) {
           var k = T.seg(t, 1.2, 2.6);
-          redC.position.set(0.1 + (1 - k) * 0.15, 0.24 + (1 - k) * 0.1, 0.05); redC.rotation.z = -0.4;
-          blkC.position.set(-0.1 - (1 - k) * 0.15, 0.24 + (1 - k) * 0.1, 0.05); blkC.rotation.z = PI + 0.4;
+          redC.position.copy(bat.userData.pos).add(new THREE.Vector3((1 - k) * 0.15, 0.004 + (1 - k) * 0.1, 0)); redC.rotation.set(0, 0, 0.5);
+          blkC.position.copy(bat.userData.neg).add(new THREE.Vector3(-(1 - k) * 0.15, 0.004 + (1 - k) * 0.1, 0)); blkC.rotation.set(0, PI, 0.5);
+          redC.userData.setOpen(1 - T.seg(t, 2.3, 2.7)); blkC.userData.setOpen(1 - T.seg(t, 2.3, 2.7));
           var on = t > 2.8;
           chScreen.userData.redraw(on ? 1 : 0);
-          meter.screen.userData.redraw(on ? { v: '13.6 V' } : { v: '11.8 V', low: 1 });
+          meter.screen.userData.redraw(on ? { v: '13.6' } : { v: '11.8', c: '#8a1c1c' });
         },
         labels: [
           { text: V('nabíječka / udržovák připojen', 'charger / maintainer connected'), at: ch, show: [2.8, 7], level: 'ok' },
@@ -254,23 +373,20 @@
       root.add(D.bench(K, 1.3, 0.6, 0));
       // dongle + phone
       var dongle = D.obdPlug(K); dongle.rotation.x = -PI / 2; dongle.position.set(-0.44, 0.012, 0.1); root.add(dongle);
-      var phone = new THREE.Group();
-      phone.add(K.mesh(K.G.rbox(0.075, 0.15, 0.009, 0.008), 'blackGloss'));
-      var ps = K.FX.canvasPanel(0.066, 0.135, function (x, W, H) { D.ui(x, W, H, { title: 'OBD', rows: [{ t: 'RPM', r: '780' }, { t: 'ECT', r: '88°C' }, { t: 'P0301', c: '#ffb000' }] }); }, { px: 220 });
-      ps.position.z = 0.0095; phone.add(ps);
-      phone.position.set(-0.32, 0.09, 0); phone.rotation.x = -0.35; root.add(phone);
+      var ph = D.phone(K, function (x, W, H) { D.ui(x, W, H, { title: 'OBD', rows: [{ t: 'RPM', r: '780' }, { t: 'ECT', r: '88°C' }, { t: 'P0301', c: '#ffb000' }] }); });
+      var phone = ph.group;
+      var stand = K.mesh(K.G.rbox(0.05, 0.004, 0.07, 0.002), 'plasticBlack'); stand.position.set(0, -0.06, -0.03); stand.rotation.x = 1.0; phone.add(stand);
+      phone.position.set(-0.32, 0.076, 0); phone.rotation.x = -0.35; root.add(phone);
       // handheld
-      var sc = D.scanner(K, function (x, W, H) { D.ui(x, W, H, { title: 'SCAN', rows: [{ t: 'Engine', r: '2' }, { t: 'ABS', r: '0' }, { t: 'Airbag', r: '0' }] }); }, { cable: [[0, -0.1, 0], [0, -0.13, 0.03], [0.04, -0.12, 0.08]] });
-      sc.group.position.set(0, 0.12, 0); sc.group.rotation.x = -0.3; root.add(sc.group);
-      // laptop
-      var lap = new THREE.Group();
-      lap.add(K.at(K.mesh(K.G.rbox(0.3, 0.015, 0.21, 0.006), 'plasticGrey'), 0, 0.0075, 0));
-      var lid = new THREE.Group(); lid.position.set(0, 0.015, -0.1);
-      var lidB = K.mesh(K.G.rbox(0.3, 0.2, 0.01, 0.006), 'plasticGrey'); lidB.position.y = 0.1; lid.add(lidB);
+      var sc = D.scanner(K, function (x, W, H) { D.ui(x, W, H, { title: 'SCAN', rows: [{ t: 'Engine', r: '2' }, { t: 'ABS', r: '0' }, { t: 'Airbag', r: '0' }] }); }, { cable: [[0, -0.106, 0], [0, -0.135, 0.03], [0.04, -0.118, 0.09]] });
+      sc.group.position.set(0, 0.125, 0); sc.group.rotation.x = -0.3; root.add(sc.group);
+      var prop = K.mesh(K.G.rbox(0.06, 0.004, 0.09, 0.002), 'plasticTex'); prop.position.set(0, -0.04, -0.045); prop.rotation.x = 1.05; sc.group.add(prop);
+      // laptop with the brand tool + VCI interface box
       var tool = D.toolName(ctx.vehicle);
-      var ls = K.FX.canvasPanel(0.28, 0.175, function (x, W, H) { D.ui(x, W, H, { title: tool, titleBg: '#2b5d8a', rows: [{ t: 'ECU / ABS / SRS / BCM…' }, { t: 'Service functions', c: '#ffb000' }] }); }, { px: 512 });
-      ls.position.set(0, 0.1, 0.0085); lid.add(ls);
-      lid.rotation.x = -0.25; lap.add(lid);
+      var lp = D.laptop(K, function (x, W, H) { D.ui(x, W, H, { title: tool, titleBg: '#2b5d8a', rows: [{ t: 'ECU / ABS / SRS / BCM…' }, { t: 'Service functions', c: '#ffb000' }] }); }, { w: 0.3, d: 0.21, open: 0.25, px: 512 });
+      var lap = lp.group;
+      var vci = K.mesh(K.G.rbox(0.07, 0.022, 0.1, 0.006), K.M.clone('toolBlue', { color: 0x23466f })); vci.position.set(-0.2, 0.011, 0.06); lap.add(vci);
+      lap.add(K.mesh(K.G.tube([[-0.156, 0.007, -0.02], [-0.19, 0.006, -0.02], [-0.2, 0.012, 0.012]], 0.0025), 'rubber'));
       lap.position.set(0.38, 0, 0); lap.rotation.y = -0.3; root.add(lap);
       return {
         root: root,
@@ -438,12 +554,8 @@
     build: function (ctx, K) {
       var root = new THREE.Group();
       root.add(D.bench(K, 1.0, 0.7, 0));
-      var lap = new THREE.Group();
-      lap.add(K.at(K.mesh(K.G.rbox(0.34, 0.016, 0.23, 0.006), 'plasticGrey'), 0, 0.008, 0));
-      var lid = new THREE.Group(); lid.position.set(0, 0.016, -0.11);
-      lid.add(K.at(K.mesh(K.G.rbox(0.34, 0.22, 0.01, 0.006), 'plasticGrey'), 0, 0.11, 0));
       var tr = function (v) { return S.t(v); };
-      var scr = K.FX.canvasPanel(0.32, 0.2, function (x, W, H, k) {
+      var lp = D.laptop(K, function (x, W, H, k) {
         x.fillStyle = '#0b1620'; x.fillRect(0, 0, W, H);
         x.strokeStyle = '#1e2c3a'; x.lineWidth = 1;
         for (var i = 1; i < 5; i++) { x.beginPath(); x.moveTo(0, H * i / 5); x.lineTo(W, H * i / 5); x.stroke(); }
@@ -456,9 +568,8 @@
         x.fillStyle = '#ff5a5f'; x.fillText(tr(V('teplota chladiva → ~90 °C', 'coolant temp → ~90 °C')), W * 0.02, H * 0.08);
         x.fillStyle = '#45f08b'; x.fillText(tr(V('korekce paliva ~0 %', 'fuel trim ~0 %')), W * 0.02, H * 0.16);
         x.fillStyle = '#ffb000'; x.fillText(tr(V('lambda sonda kmitá', 'O2 sensor switching')), W * 0.02, H * 0.24);
-      }, { px: 640, state: 0 });
-      scr.position.set(0, 0.11, 0.0085); lid.add(scr);
-      lid.rotation.x = -0.2; lap.add(lid); root.add(lap);
+      }, { w: 0.34, d: 0.23, open: 0.2, px: 640, state: 0 });
+      var scr = lp.screen; root.add(lp.group);
       return {
         root: root,
         update: function (t) { scr.userData.redraw(Math.floor(t * 8)); },

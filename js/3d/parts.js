@@ -149,6 +149,7 @@
   def('toolYellow', { color: 0xf2b705, metalness: 0.1, roughness: 0.45 });
   def('toolBlue', { color: 0x1e5bb8, metalness: 0.1, roughness: 0.45 });
   def('toolRed', { color: 0xc8262b, metalness: 0.1, roughness: 0.45 });
+  def('nitrile', { color: 0x2a63b8, metalness: 0, roughness: 0.55 });
   def('gripRubber', { color: 0x202124, metalness: 0, roughness: 0.95 });
   def('copper', { color: 0xc07850, metalness: 1, roughness: 0.32 });
   def('brass', { color: 0xc9a227, metalness: 1, roughness: 0.3 });
@@ -205,6 +206,7 @@
     }
     return tyreMats[k];
   };
+  M.detail(M.nitrile, { pattern: 'grain', scale: 900, bump: 0.5, rough: 0.1, color: 0.05 });
   M.detail(M.gripRubber, { pattern: 'grain', scale: 500, bump: 1.0, rough: 0.05, color: 0.08 });
   M.detail(M.plasticTex, { pattern: 'grain', scale: 1100, bump: 0.9, rough: 0.06, color: 0.05 });
   M.detail(M.plasticBlack, { pattern: 'grain', scale: 1500, bump: 0.3, rough: 0.1, color: 0.04 });
@@ -254,11 +256,127 @@
   };
   /** Lathe whose axis is Z (good for wheels, discs, pulleys facing the viewer). */
   G.latheZ = function (pts, seg) { var g = G.lathe(pts, seg); g.rotateX(PI / 2); return g; };
-  G.cyl = function (r, h, seg, r2) { return new THREE.CylinderGeometry(r2 == null ? r : r2, r, h, seg || 32); };
+  /** Surface of revolution around Y with CRISP edges: every profile segment gets its own flat-shaded band
+   *  (pass smooth = true to average normals along the profile for curved shapes). pts = [[radius, y], ...]
+   *  ordered centre-bottom → outwards → up → centre-top. */
+  G.revolve = function (pts, seg, smooth) {
+    seg = seg || 32;
+    var pos = [], nrm = [], uv = [], idx = [], n = pts.length, segN = [], i, j;
+    for (i = 0; i < n - 1; i++) {
+      var dr = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1], l = Math.sqrt(dr * dr + dy * dy) || 1;
+      segN.push([dy / l, -dr / l]);
+    }
+    var total = 0, acc = [0];
+    for (i = 0; i < n - 1; i++) { total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); acc.push(total); }
+    function ring(pt, nr, v) {
+      var start = pos.length / 3;
+      for (var k = 0; k <= seg; k++) {
+        var a = k / seg * PI * 2, c = Math.cos(a), sn = Math.sin(a);
+        pos.push(pt[0] * c, pt[1], pt[0] * sn); nrm.push(nr[0] * c, nr[1], nr[0] * sn); uv.push(k / seg, v);
+      }
+      return start;
+    }
+    for (i = 0; i < n - 1; i++) {
+      if (pts[i][0] === 0 && pts[i + 1][0] === 0) continue;
+      var n0 = segN[i], n1 = segN[i];
+      if (smooth) {
+        if (i > 0) { n0 = [segN[i][0] + segN[i - 1][0], segN[i][1] + segN[i - 1][1]]; }
+        if (i < n - 2) { n1 = [segN[i][0] + segN[i + 1][0], segN[i][1] + segN[i + 1][1]]; }
+        var l0 = Math.hypot(n0[0], n0[1]) || 1, l1 = Math.hypot(n1[0], n1[1]) || 1;
+        n0 = [n0[0] / l0, n0[1] / l0]; n1 = [n1[0] / l1, n1[1] / l1];
+      }
+      var a0 = ring(pts[i], n0, acc[i] / (total || 1)), b0 = ring(pts[i + 1], n1, acc[i + 1] / (total || 1));
+      for (j = 0; j < seg; j++) {
+        if (pts[i][0] !== 0) idx.push(a0 + j, a0 + j + 1, b0 + j);
+        if (pts[i + 1][0] !== 0) idx.push(a0 + j + 1, b0 + j + 1, b0 + j);
+      }
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return g;
+  };
+  function chamfer(dim) { return Math.max(0.00015, Math.min(0.0016, dim * 0.1)); }
+  /** Cylinder along Y (bottom radius r, top radius r2) with machined chamfers on both rims. */
+  G.cyl = function (r, h, seg, r2) {
+    if (r2 == null) r2 = r;
+    var c = chamfer(Math.min(r || r2, r2 || r, h)), hh = h / 2, p = [[0, -hh]];
+    if (r > c * 2) { p.push([r - c, -hh], [r, -hh + c]); } else if (r > 0) p.push([r, -hh]);
+    if (r2 > c * 2) { p.push([r2, hh - c], [r2 - c, hh]); } else if (r2 > 0) p.push([r2, hh]);
+    p.push([0, hh]);
+    return G.revolve(p, seg || 32);
+  };
   G.cylZ = function (r, h, seg) { var g = G.cyl(r, h, seg); g.rotateX(PI / 2); return g; };
   G.cylX = function (r, h, seg) { var g = G.cyl(r, h, seg); g.rotateZ(PI / 2); return g; };
-  G.hex = function (r, h) { var g = new THREE.CylinderGeometry(r, r, h, 6); g.rotateY(PI / 6); return g; };
-  G.box = function (w, h, d) { return new THREE.BoxGeometry(w, h, d); };
+  /** Hex prism (bolt head / nut) across-corners radius r, with the typical 30° chamfer on both faces. */
+  G.hex = function (r, h) {
+    var c = Math.min(r * 0.14, h * 0.3), hh = h / 2;
+    var g = G.revolve([[0, -hh], [r - c, -hh], [r, -hh + c * 0.6], [r, hh - c * 0.6], [r - c, hh], [0, hh]], 6);
+    g.rotateY(PI / 6); return g;
+  };
+  /** Box with small chamfered edges (real parts never have razor-sharp edges). Keeps BoxGeometry's
+   *  face groups (+x,-x,+y,-y,+z,-z) and 0..1 UVs per face so material arrays and labels still work. */
+  G.box = function (w, h, d, c) {
+    if (c == null) c = chamfer(Math.min(w, h, d));
+    c = Math.min(c, w * 0.45, h * 0.45, d * 0.45);
+    if (!(c > 0.00005)) return new THREE.BoxGeometry(w, h, d);
+    var hx = w / 2, hy = h / 2, hz = d / 2, pos = [], nrm = [], uv = [], idx = [], g = new THREE.BufferGeometry();
+    function quad(a, b, cc, dd, nx, ny, nz, withUv) {
+      var s0 = pos.length / 3;
+      [a, b, cc, dd].forEach(function (p, k) { pos.push(p[0], p[1], p[2]); nrm.push(nx, ny, nz); uv.push(withUv ? [0, 1, 1, 0][k] : 0.5, withUv ? [0, 0, 1, 1][k] : 0.5); });
+      idx.push(s0, s0 + 1, s0 + 2, s0, s0 + 2, s0 + 3);
+    }
+    var faces = [ // [normal axis, sign, u axis, v axis]
+      [0, 1, 2, 1, -1], [0, -1, 2, 1, 1], [1, 1, 0, 2, -1], [1, -1, 0, 2, 1], [2, 1, 0, 1, 1], [2, -1, 0, 1, -1]
+    ], H = [hx, hy, hz];
+    faces.forEach(function (f, fi) {
+      var start = idx.length, n = [0, 0, 0]; n[f[0]] = f[1];
+      function P(su, sv) { var p = [0, 0, 0]; p[f[0]] = f[1] * H[f[0]]; p[f[2]] = su * (H[f[2]] - c) * f[4] * f[1]; p[f[3]] = sv * (H[f[3]] - c); return p; }
+      var a = P(-1, -1), b = P(1, -1), cc = P(1, 1), dd = P(-1, 1);
+      // make sure the winding faces outwards
+      var e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
+      var cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
+      if (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] < 0) quad(b, a, dd, cc, n[0], n[1], n[2], true); else quad(a, b, cc, dd, n[0], n[1], n[2], true);
+      g.addGroup(start, idx.length - start, fi);
+    });
+    // 12 edge chamfers + 8 corner triangles (assigned to the last group so material arrays keep working)
+    var start2 = idx.length;
+    function tri(a, b, cc) {
+      var e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [cc[0] - a[0], cc[1] - a[1], cc[2] - a[2]];
+      var n = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
+      var mid = [(a[0] + b[0] + cc[0]) / 3, (a[1] + b[1] + cc[1]) / 3, (a[2] + b[2] + cc[2]) / 3];
+      var flip = (n[0] * mid[0] + n[1] * mid[1] + n[2] * mid[2]) < 0, s0 = pos.length / 3;
+      n = n.map(function (v) { return (flip ? -v : v) / l; });
+      (flip ? [a, cc, b] : [a, b, cc]).forEach(function (p) { pos.push(p[0], p[1], p[2]); nrm.push(n[0], n[1], n[2]); uv.push(0.5, 0.5); });
+      idx.push(s0, s0 + 1, s0 + 2);
+    }
+    function pt(ax, s, other) { // point on face 'ax' (sign s) at the corner given by signs of the other two axes
+      var p = [0, 0, 0]; p[ax] = s * H[ax];
+      for (var k = 0; k < 3; k++) if (k !== ax) p[k] = other[k] * (H[k] - c);
+      return p;
+    }
+    [[0, 1, 2], [0, 2, 1], [1, 2, 0]].forEach(function (e) { // edges between face axes e[0], e[1]; running along e[2]
+      [-1, 1].forEach(function (sa) { [-1, 1].forEach(function (sb) {
+        var o1 = [0, 0, 0], o2 = [0, 0, 0];
+        o1[e[1]] = sb; o1[e[2]] = -1; o2[e[1]] = sb; o2[e[2]] = 1;
+        var a1 = pt(e[0], sa, o1), a2 = pt(e[0], sa, o2);
+        var q1 = [0, 0, 0], q2 = [0, 0, 0]; q1[e[0]] = sa; q1[e[2]] = -1; q2[e[0]] = sa; q2[e[2]] = 1;
+        var b1 = pt(e[1], sb, q1), b2 = pt(e[1], sb, q2);
+        tri(a1, a2, b2); tri(a1, b2, b1);
+      }); });
+    });
+    [-1, 1].forEach(function (sx) { [-1, 1].forEach(function (sy) { [-1, 1].forEach(function (sz) {
+      tri(pt(0, sx, [0, sy, sz]), pt(1, sy, [sx, 0, sz]), pt(2, sz, [sx, sy, 0]));
+    }); }); });
+    g.addGroup(start2, idx.length - start2, 5);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx);
+    return g;
+  };
   G.sphere = function (r, seg) { return new THREE.SphereGeometry(r, seg || 24, Math.max(8, (seg || 24) / 2)); };
   G.torus = function (R, r, arc, seg) { return new THREE.TorusGeometry(R, r, 12, seg || 48, arc == null ? PI * 2 : arc); };
 
@@ -573,9 +691,12 @@
     var sh = mesh(G.cyl(r, len, 16), o.shankMat || 'steelDark'); sh.position.y = -len / 2;
     g.add(sh);
     // thread rings
-    for (var i = 0; i < Math.floor(len / (r * 0.9)); i++) {
-      var ring = mesh(G.torus(r * 0.98, r * 0.12, PI * 2, 16), 'steelDark');
-      ring.rotation.x = PI / 2; ring.position.y = -len + r * 0.6 + i * r * 0.9;
+    // thread: fine ridges on the lower 70 % of the shank (one merged-looking stack of thin rings)
+    var pitch = Math.max(r * 0.32, 0.0012), nT = Math.min(36, Math.floor(len * 0.7 / pitch));
+    for (var i = 0; i < nT; i++) {
+      var ring = mesh(G.torus(r * 1.0, r * 0.075, PI * 2, 14), o.shankMat || 'steelDark');
+      ring.rotation.x = PI / 2; ring.position.y = -len + pitch * 0.6 + i * pitch;
+      ring.userData.noShadow = true;
       g.add(ring);
     }
     g.userData.head = head;
@@ -997,13 +1118,89 @@
     return g;
   };
   /** Hand (simplified glove) – for push / press cues. Palm faces -Z. */
-  P.glove = function (mat) {
-    var g = new THREE.Group();
-    var m = mat || M.clone('toolBlue', { roughness: 0.9 });
-    var palm = mesh(G.rbox(0.085, 0.1, 0.03, 0.012), m); g.add(palm);
-    for (var i = 0; i < 4; i++) { var f = mesh(G.cyl(0.0095, 0.075, 12), m); f.position.set(-0.03 + i * 0.02, 0.085, 0); g.add(f); }
-    var th = mesh(G.cyl(0.011, 0.06, 12), m); th.position.set(0.05, 0.02, 0.005); th.rotation.z = -0.8; g.add(th);
-    var cuff = mesh(G.cyl(0.05, 0.06, 20), 'plasticBlack'); cuff.scale.z = 0.5; cuff.position.y = -0.08; g.add(cuff);
+  /** Gloved hand. Palm faces -Z, fingers point +Y, origin at the palm centre (wrist towards -Y).
+   *  opts.curl 0..1 closes the fingers (0 = open hand for pushing, ~0.7 = gripping a tool). */
+  P.glove = function (mat, opts) {
+    opts = opts || {};
+    var curl = opts.curl == null ? 0.18 : opts.curl;
+    var g = new THREE.Group(); g.name = 'hand';
+    var m = mat || M.nitrile;
+    var palm = mesh(G.rbox(0.084, 0.092, 0.03, 0.013), m); g.add(palm);
+    var heel = mesh(G.sphere(0.03, 16), m); heel.scale.set(1.25, 0.8, 0.55); heel.position.set(0.012, -0.03, -0.006); g.add(heel);
+    var lens = [0.072, 0.082, 0.076, 0.06], xs = [-0.031, -0.0105, 0.0105, 0.031];
+    g.userData.fingers = [];
+    for (var i = 0; i < 4; i++) {
+      var base = new THREE.Group(); base.position.set(xs[i], 0.046 - Math.abs(i - 1.5) * 0.004, 0);
+      base.rotation.x = -curl * 1.0; base.rotation.z = (1.5 - i) * 0.045;
+      var l1 = lens[i] * 0.52, l2 = lens[i] * 0.48;
+      var p1 = mesh(new THREE.CapsuleGeometry(0.0098, l1, 4, 10), m); p1.position.y = l1 / 2; base.add(p1);
+      var j = new THREE.Group(); j.position.y = l1; j.rotation.x = -curl * 1.3; base.add(j);
+      var p2 = mesh(new THREE.CapsuleGeometry(0.0088, l2, 4, 10), m); p2.position.y = l2 / 2; j.add(p2);
+      g.add(base); g.userData.fingers.push({ base: base, mid: j });
+    }
+    var tb = new THREE.Group(); tb.position.set(0.04, -0.012, -0.004); tb.rotation.set(-0.25 - curl * 0.5, 0, -0.95);
+    var t1 = mesh(new THREE.CapsuleGeometry(0.0115, 0.034, 4, 10), m); t1.position.y = 0.017; tb.add(t1);
+    var tj = new THREE.Group(); tj.position.y = 0.036; tj.rotation.z = 0.35; tj.rotation.x = -curl * 0.6; tb.add(tj);
+    var t2 = mesh(new THREE.CapsuleGeometry(0.0102, 0.026, 4, 10), m); t2.position.y = 0.013; tj.add(t2);
+    g.add(tb);
+    var cuff = mesh(G.lathe([[0.03, -0.1], [0.033, -0.07], [0.031, -0.045], [0.034, -0.04]], 20), m); cuff.scale.z = 0.62; g.add(cuff);
+    var roll = mesh(G.torus(0.031, 0.0035, PI * 2, 20), m); roll.rotation.x = PI / 2; roll.scale.y = 0.62; roll.position.y = -0.1; g.add(roll);
+    g.userData.setCurl = function (c) {
+      g.userData.fingers.forEach(function (f) { f.base.rotation.x = -c * 1.0; f.mid.rotation.x = -c * 1.3; });
+    };
+    return g;
+  };
+
+  /** Mechanic figure, 1.78 m, feet at y = 0, facing +Z. A posable mannequin in workwear:
+   *  opts { shirt, trousers (hex), cap: true, armL/armR: { raise: rad (forward swing), out: rad (sideways), bend: rad (elbow) }, crouch 0..1 }
+   *  userData: { armL, armR (shoulder pivots), elbowL, elbowR, handL, handR, head, torso } – animate their rotations. */
+  P.person = function (opts) {
+    opts = opts || {};
+    var g = new THREE.Group(); g.name = 'person';
+    var shirt = new THREE.MeshStandardMaterial({ color: opts.shirt || 0x2f4a6b, roughness: 0.92 }); M.detail(shirt, { pattern: 'weave', scale: 700, bump: 0.9, rough: 0.04, color: 0.08 });
+    var trousers = new THREE.MeshStandardMaterial({ color: opts.trousers || 0x23272e, roughness: 0.9 }); M.detail(trousers, { pattern: 'weave', scale: 700, bump: 0.9, rough: 0.04, color: 0.08 });
+    var skin = new THREE.MeshStandardMaterial({ color: 0xc99676, roughness: 0.7 });
+    var cr = opts.crouch || 0, hipY = 0.93 - cr * 0.38;
+    var body = new THREE.Group(); body.position.y = hipY; g.add(body);
+    // legs
+    [-1, 1].forEach(function (sd) {
+      var hip = new THREE.Group(); hip.position.set(sd * 0.095, 0, 0); hip.rotation.x = -cr * 1.15; body.add(hip);
+      var thigh = mesh(new THREE.CapsuleGeometry(0.078, 0.34, 4, 14), trousers); thigh.position.y = -0.21; hip.add(thigh);
+      var knee = new THREE.Group(); knee.position.y = -0.43; knee.rotation.x = cr * 2.1; hip.add(knee);
+      var shin = mesh(new THREE.CapsuleGeometry(0.06, 0.36, 4, 14), trousers); shin.position.y = -0.22; knee.add(shin);
+      var foot = new THREE.Group(); foot.position.y = -0.46; foot.rotation.x = -cr * 0.95; knee.add(foot);
+      var shoe = mesh(G.rbox(0.1, 0.075, 0.27, 0.03), 'plasticBlack'); shoe.position.set(0, 0.0, 0.06); foot.add(shoe);
+      var sole = mesh(G.rbox(0.104, 0.02, 0.275, 0.008), 'rubber'); sole.position.set(0, -0.034, 0.06); foot.add(sole);
+    });
+    // torso
+    var torso = new THREE.Group(); torso.rotation.x = cr * 0.45; body.add(torso);
+    var pelvis = mesh(new THREE.CapsuleGeometry(0.125, 0.1, 4, 16), trousers); pelvis.rotation.z = PI / 2; pelvis.scale.set(0.9, 1.0, 0.8); pelvis.position.y = 0.04; torso.add(pelvis);
+    var chest = mesh(G.lathe([[0.0, 0.07], [0.13, 0.08], [0.15, 0.2], [0.175, 0.38], [0.17, 0.5], [0.12, 0.57], [0.055, 0.6], [0, 0.6]], 24), shirt); chest.scale.z = 0.68; torso.add(chest);
+    var belt = mesh(G.torus(0.135, 0.014, PI * 2, 24), 'leather'); belt.rotation.x = PI / 2; belt.scale.y = 0.7; belt.position.y = 0.1; torso.add(belt);
+    var neck = mesh(G.cyl(0.047, 0.07, 14), skin); neck.position.y = 0.63; torso.add(neck);
+    var head = new THREE.Group(); head.position.y = 0.745; torso.add(head);
+    var skull = mesh(G.sphere(0.098, 24), skin); skull.scale.set(0.92, 1.12, 1.0); head.add(skull);
+    var nose = mesh(G.sphere(0.014, 10), skin); nose.position.set(0, -0.012, 0.098); head.add(nose);
+    [-1, 1].forEach(function (sd) { var ear = mesh(G.sphere(0.02, 10), skin); ear.scale.set(0.45, 1, 0.8); ear.position.set(sd * 0.092, -0.005, 0); head.add(ear); });
+    if (opts.cap !== false) {
+      var cap = mesh(new THREE.SphereGeometry(0.102, 24, 12, 0, PI * 2, 0, PI * 0.5), shirt); cap.scale.set(0.95, 0.95, 1.03); cap.position.y = 0.03; head.add(cap);
+      var peak = mesh(G.rbox(0.13, 0.008, 0.09, 0.004), shirt); peak.position.set(0, 0.036, 0.125); peak.rotation.x = 0.12; head.add(peak);
+    } else {
+      var hair = mesh(new THREE.SphereGeometry(0.101, 24, 12, 0, PI * 2, 0, PI * 0.55), 'plasticBlack'); hair.scale.set(0.95, 1.1, 1.02); hair.position.y = 0.012; head.add(hair);
+    }
+    // arms
+    var ud = { head: head, torso: torso, body: body };
+    [['L', 1], ['R', -1]].forEach(function (a) {
+      var o = opts['arm' + a[0]] || {};
+      var sh = new THREE.Group(); sh.position.set(a[1] * 0.2, 0.52, 0); sh.rotation.set(-(o.raise || 0), 0, a[1] * (0.1 + (o.out || 0))); torso.add(sh);
+      var sleeve = mesh(G.sphere(0.066, 14), shirt); sh.add(sleeve);
+      var upper = mesh(new THREE.CapsuleGeometry(0.05, 0.24, 4, 12), shirt); upper.position.y = -0.15; sh.add(upper);
+      var el = new THREE.Group(); el.position.y = -0.3; el.rotation.x = -(o.bend == null ? 0.25 : o.bend); sh.add(el);
+      var fore = mesh(new THREE.CapsuleGeometry(0.041, 0.22, 4, 12), skin); fore.position.y = -0.13; el.add(fore);
+      var hand = P.glove(null, { curl: o.grip == null ? 0.35 : o.grip }); hand.rotation.set(PI, a[1] > 0 ? PI / 2 : -PI / 2, 0); hand.position.y = -0.31; el.add(hand);
+      ud['arm' + a[0]] = sh; ud['elbow' + a[0]] = el; ud['hand' + a[0]] = hand;
+    });
+    g.userData = ud;
     return g;
   };
 
